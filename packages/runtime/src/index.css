@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand: #4f46e5;
+  --color-brand-glow: color-mix(in srgb, var(--color-brand) 60%, transparent);
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--painda-font, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
+  background: #0a0a0a;
+  color: #fafafa;
+  overflow: hidden;
+  user-select: none;
+}
+
+::selection {
+  background-color: var(--color-brand-glow);
+}
+
+/* Custom scrollbar for the license page */
+.painda-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.painda-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 4px;
+}
+.painda-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+}
+.painda-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* Drag region for the frameless window */
+.drag {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Glow effect used on primary CTA */
+@keyframes painda-pulse-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 var(--color-brand-glow), 0 8px 24px -8px var(--color-brand-glow);
+  }
+  50% {
+    box-shadow: 0 0 0 6px transparent, 0 12px 32px -8px var(--color-brand-glow);
+  }
+}
+
+/* Animated mesh background */
+@keyframes painda-mesh-shift {
+  0%, 100% { transform: translate(0%, 0%) scale(1); }
+  33%      { transform: translate(8%, -6%) scale(1.1); }
+  66%      { transform: translate(-6%, 8%) scale(0.95); }
+}

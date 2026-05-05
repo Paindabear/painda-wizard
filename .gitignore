@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-electron/
+dist-installer/
+out/
+.turbo/
+*.log
+.DS_Store
+.vscode/
+.idea/
+coverage/
+.painda-stage/

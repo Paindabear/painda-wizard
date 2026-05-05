@@ -1,0 +1,12 @@
+{
+  "name": "@painda-wizard/example-hello",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:installer": "painda build"
+  },
+  "devDependencies": {
+    "@painda/wizard": "*"
+  }
+}

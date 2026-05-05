@@ -1,0 +1,29 @@
+DATENSCHUTZERKLÄRUNG — Hello App
+=================================
+
+Verantwortlicher: Painda Tools (Demo)
+
+1. Welche Daten verarbeiten wir?
+   - Lokal eingegebene Daten verbleiben auf Ihrem Gerät.
+   - Lizenzaktivierung: Lizenzschlüssel + gehashter Geräte-Identifier
+   - Update-Check: aktuelle App-Version + OS-Info
+   - Optionale Fehlerberichte: Stacktrace + App-Version
+
+2. Rechtsgrundlagen
+   - Vertragserfüllung (Art. 6 Abs. 1 lit. b DSGVO)
+   - Einwilligung für Fehlerberichte (Art. 6 Abs. 1 lit. a DSGVO)
+   - Berechtigtes Interesse für Sicherheitsupdates (lit. f)
+
+3. Speicherdauer
+   - Lizenzdaten: bis Lizenzende + gesetzliche Aufbewahrungsfristen
+   - Update-Logs: max. 30 Tage
+   - Fehlerberichte: max. 12 Monate
+
+4. Ihre Rechte
+   Auskunft, Berichtigung, Löschung, Widerspruch, Datenübertragbarkeit
+   und Beschwerde bei einer Aufsichtsbehörde.
+
+5. Keine Drittanbieter-Telemetrie
+   Keine Werbe-IDs, keine Analytics, keine Drittland-Übermittlung.
+
+— Ende —

@@ -1,0 +1,265 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { app } from 'electron';
+import type { RuntimeConfig } from '../config';
+import { copyRecursive } from './extract';
+import { createDesktopShortcut, createStartMenuShortcut } from './shortcuts';
+import { registerUninstallEntry, removeUninstallEntry } from './registry';
+
+export interface InstallProgress {
+  phase: 'extract' | 'shortcuts' | 'registry' | 'finalize' | 'done' | 'error';
+  /** 0..100 */
+  percent: number;
+  message?: string;
+  error?: string;
+}
+
+export interface InstallOptions {
+  installPath: string;
+  shortcuts: { desktop: boolean; startMenu: boolean };
+  config: RuntimeConfig;
+  onProgress: (p: InstallProgress) => void;
+}
+
+export interface InstallResult {
+  success: boolean;
+  installPath: string;
+  exePath: string;
+  error?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Phase weight budget (must sum to 100)
+// ---------------------------------------------------------------------------
+const W_EXTRACT   = 62;   // 0   → 62
+const W_SHORTCUTS = 10;   // 62  → 72
+const W_REGISTRY  = 10;   // 72  → 82
+const W_FINALIZE  = 16;   // 82  → 98  (uninstall script + verification)
+//                         + 2  = 100  (done)
+
+/**
+ * Run the full installation pipeline:
+ *
+ *  1. Copy payload from resources/payload → installPath            (0–62 %)
+ *  2. Create desktop / start-menu shortcuts                        (62–72 %)
+ *  3. Register in HKCU Uninstall so "Add/Remove Programs" shows it (72–82 %)
+ *  4. Write uninstall.ps1 + verify exe                            (82–98 %)
+ *  5. Done                                                         (100 %)
+ */
+export async function runInstall(opts: InstallOptions): Promise<InstallResult> {
+  const { installPath, shortcuts, config, onProgress } = opts;
+
+  const emit = (
+    phase: InstallProgress['phase'],
+    phasePct: number,   // 0..100 within this phase
+    phaseStart: number, // absolute start %
+    phaseWeight: number,
+    message?: string,
+  ) => {
+    const percent = Math.round(phaseStart + (phasePct / 100) * phaseWeight);
+    onProgress({ phase, percent, message });
+  };
+
+  try {
+    // ---- Phase 1: Extract -----------------------------------------------
+    const payloadSrc = path.join(
+      process.resourcesPath ?? path.resolve(__dirname, '../../resources'),
+      'payload',
+    );
+    if (!fs.existsSync(payloadSrc)) {
+      throw new Error(`Payload directory not found: ${payloadSrc}`);
+    }
+
+    await copyRecursive(payloadSrc, installPath, ({ done, total, bytesDone, bytesTotal }) => {
+      const pct = total > 0 ? (done / total) * 100 : 0;
+      const mb  = (bytesDone / 1024 / 1024).toFixed(1);
+      const mbT = (bytesTotal / 1024 / 1024).toFixed(1);
+      emit('extract', pct, 0, W_EXTRACT, `Kopiere Dateien… ${done}/${total} (${mb} / ${mbT} MB)`);
+    });
+
+    emit('extract', 100, 0, W_EXTRACT, 'Dateien kopiert');
+
+    // ---- Phase 2: Shortcuts ----------------------------------------------
+    emit('shortcuts', 0, W_EXTRACT, W_SHORTCUTS, 'Erstelle Verknüpfungen…');
+
+    const exeName = config.payload.executable.replace(/\\/g, path.sep);
+    const exePath = path.join(installPath, exeName);
+    const shortcutOpts = {
+      name: config.app.name,
+      exePath,
+      description: config.app.tagline ?? config.app.name,
+    };
+
+    if (shortcuts.desktop) {
+      await createDesktopShortcut(shortcutOpts);
+      emit('shortcuts', 50, W_EXTRACT, W_SHORTCUTS, 'Desktop-Verknüpfung erstellt');
+    }
+    if (shortcuts.startMenu) {
+      const pub = config.app.publisher;
+      const folder = (pub && pub !== 'Unknown Publisher') ? pub : undefined;
+      await createStartMenuShortcut({ ...shortcutOpts, folder });
+      emit('shortcuts', 100, W_EXTRACT, W_SHORTCUTS, 'Startmenü-Verknüpfung erstellt');
+    }
+    emit('shortcuts', 100, W_EXTRACT, W_SHORTCUTS, 'Verknüpfungen erstellt');
+
+    // ---- Phase 3: Registry -----------------------------------------------
+    emit('registry', 0, W_EXTRACT + W_SHORTCUTS, W_REGISTRY, 'Registriere in Windows…');
+
+    const uninstallScript = path.join(installPath, 'uninstall.ps1');
+    const uninstallString = `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${uninstallScript}"`;
+    const quietUninstall  = `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${uninstallScript}" -Silent`;
+
+    const estimatedKb = Math.round(dirSizeKb(installPath));
+
+    await registerUninstallEntry({
+      appId:                config.app.id,
+      displayName:          config.app.name,
+      displayVersion:       config.app.version,
+      publisher:            config.app.publisher,
+      publisherUrl:         config.app.publisherUrl,
+      installLocation:      installPath,
+      uninstallString,
+      quietUninstallString: quietUninstall,
+      displayIcon:          exePath,
+      estimatedSizeKb:      estimatedKb,
+    });
+
+    emit('registry', 100, W_EXTRACT + W_SHORTCUTS, W_REGISTRY, 'In Windows registriert');
+
+    // ---- Phase 4: Finalize (uninstall script + verification) -------------
+    emit('finalize', 0, W_EXTRACT + W_SHORTCUTS + W_REGISTRY, W_FINALIZE, 'Erstelle Deinstallationsskript…');
+
+    await writeUninstallScript({
+      scriptPath: uninstallScript,
+      installPath,
+      appId: config.app.id,
+      appName: config.app.name,
+      desktopShortcut: shortcuts.desktop,
+      startMenuShortcut: shortcuts.startMenu,
+      publisher: config.app.publisher,
+    });
+
+    emit('finalize', 60, W_EXTRACT + W_SHORTCUTS + W_REGISTRY, W_FINALIZE, 'Überprüfe Installation…');
+
+    if (!fs.existsSync(exePath)) {
+      throw new Error(`Executable nicht gefunden nach Installation: ${exePath}`);
+    }
+
+    emit('finalize', 100, W_EXTRACT + W_SHORTCUTS + W_REGISTRY, W_FINALIZE, 'Installation abgeschlossen');
+
+    // ---- Done ------------------------------------------------------------
+    onProgress({ phase: 'done', percent: 100 });
+    return { success: true, installPath, exePath };
+
+  } catch (e) {
+    const err = (e as Error).message ?? String(e);
+    onProgress({ phase: 'error', percent: 0, error: err });
+    return { success: false, installPath, exePath: '', error: err };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Uninstall script
+// ---------------------------------------------------------------------------
+
+interface UninstallScriptOpts {
+  scriptPath: string;
+  installPath: string;
+  appId: string;
+  appName: string;
+  desktopShortcut: boolean;
+  startMenuShortcut: boolean;
+  publisher: string;
+}
+
+async function writeUninstallScript(o: UninstallScriptOpts): Promise<void> {
+  // Escape backslashes for PowerShell string literals
+  const ps = (p: string) => p.replace(/\\/g, '\\\\');
+
+  const lines: string[] = [
+    `# Uninstaller for ${o.appName}`,
+    `# Auto-generated by painda-wizard — do not edit manually.`,
+    `param([switch]$Silent)`,
+    `Add-Type -AssemblyName System.Windows.Forms`,
+    ``,
+    `$appName   = "${o.appName}"`,
+    `$installDir = "${ps(o.installPath)}"`,
+    `$regKey    = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${o.appId}"`,
+    ``,
+    `if (-not $Silent) {`,
+    `  $ans = [System.Windows.Forms.MessageBox]::Show(`,
+    `    "Möchten Sie $appName wirklich deinstallieren?",`,
+    `    "Deinstallation",`,
+    `    [System.Windows.Forms.MessageBoxButtons]::YesNo,`,
+    `    [System.Windows.Forms.MessageBoxIcon]::Question`,
+    `  )`,
+    `  if ($ans -ne [System.Windows.Forms.DialogResult]::Yes) { exit 0 }`,
+    `}`,
+    ``,
+    `# Remove shortcuts`,
+  ];
+
+  if (o.desktopShortcut) {
+    lines.push(
+      `$desktop = [Environment]::GetFolderPath("Desktop")`,
+      `$lnk = Join-Path $desktop "${o.appName}.lnk"`,
+      `if (Test-Path $lnk) { Remove-Item $lnk -Force }`,
+    );
+  }
+  if (o.startMenuShortcut) {
+    // If publisher is set, the shortcut was placed in a sub-folder; remove that folder.
+    // Otherwise remove just the individual .lnk file.
+    if (o.publisher && o.publisher !== 'Unknown Publisher') {
+      lines.push(
+        `$sm = Join-Path $env:APPDATA "Microsoft\\Windows\\Start Menu\\Programs\\${o.publisher}"`,
+        `if (Test-Path $sm) { Remove-Item $sm -Recurse -Force }`,
+      );
+    } else {
+      lines.push(
+        `$sm = Join-Path $env:APPDATA "Microsoft\\Windows\\Start Menu\\Programs\\${o.appName}.lnk"`,
+        `if (Test-Path $sm) { Remove-Item $sm -Force }`,
+      );
+    }
+  }
+
+  lines.push(
+    ``,
+    `# Remove registry entry`,
+    `if (Test-Path $regKey) { Remove-Item $regKey -Recurse -Force }`,
+    ``,
+    `# Remove install directory (schedule via cmd /c start so this script isn't locked)`,
+    `Start-Process cmd.exe -ArgumentList ('/c timeout /t 2 /nobreak >nul & rd /s /q "' + $installDir + '"') -WindowStyle Hidden`,
+    ``,
+    `if (-not $Silent) {`,
+    `  [System.Windows.Forms.MessageBox]::Show(`,
+    `    "$appName wurde erfolgreich deinstalliert.",`,
+    `    "Deinstallation abgeschlossen",`,
+    `    [System.Windows.Forms.MessageBoxButtons]::OK,`,
+    `    [System.Windows.Forms.MessageBoxIcon]::Information`,
+    `  ) | Out-Null`,
+    `}`,
+  );
+
+  await fs.promises.writeFile(o.scriptPath, lines.join('\r\n'), 'utf-8');
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function dirSizeKb(dir: string): number {
+  let total = 0;
+  const stack = [dir];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    try {
+      const st = fs.statSync(cur);
+      if (st.isDirectory()) {
+        for (const child of fs.readdirSync(cur)) stack.push(path.join(cur, child));
+      } else {
+        total += st.size;
+      }
+    } catch { /* ignore permission errors */ }
+  }
+  return total / 1024;
+}

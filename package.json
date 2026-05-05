@@ -1,0 +1,22 @@
+{
+  "name": "painda-wizard-monorepo",
+  "private": true,
+  "version": "0.1.1",
+  "description": "Modular Electron-based installer wizard for desktop apps",
+  "workspaces": [
+    "packages/*",
+    "examples/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @painda/wizard-runtime && npm run build -w @painda/wizard",
+    "build:all": "npm run build -w @painda/wizard-runtime && node packages/runtime/scripts/copy-to-wizard.mjs && npm run build -w @painda/wizard",
+    "typecheck": "npm run typecheck -w @painda/wizard-runtime && npm run typecheck -w @painda/wizard",
+    "dev:runtime": "npm run dev -w @painda/wizard-runtime",
+    "version:sync": "node scripts/sync-versions.mjs",
+    "publish:wizard": "node scripts/sync-versions.mjs && npm run build:all && npm publish -w @painda/wizard"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "@types/node": "^22.10.0"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "name": "@painda/wizard-runtime",
+  "version": "0.1.1",
+  "private": true,
+  "description": "Embedded Electron + React wizard app driven by painda.runtime-config.json",
+  "type": "module",
+  "main": "dist/electron/main.js",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b tsconfig.electron.json && node -e \"require('fs').writeFileSync('dist/electron/package.json', '{\\\"type\\\":\\\"commonjs\\\"}')\" && vite build",
+    "build:copy-to-wizard": "npm run build && node scripts/copy-to-wizard.mjs",
+    "dev": "concurrently -k \"vite\" \"npm:dev:electron\"",
+    "dev:electron": "tsc -p tsconfig.electron.json -w & wait-on tcp:5174 && cross-env PAINDA_DEV=1 electron .",
+    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.electron.json"
+  },
+  "dependencies": {
+    "framer-motion": "^11.15.0",
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.0",
+    "cross-env": "^7.0.3",
+    "electron": "^33.2.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.0",
+    "wait-on": "^8.0.1"
+  }
+}

@@ -1,0 +1,31 @@
+NUTZUNGSBEDINGUNGEN — Hello App
+================================
+
+Stand: Mai 2026
+
+Dies ist ein Demo-Lizenztext für den painda-wizard Installer.
+
+§1 Geltungsbereich
+Diese Bedingungen regeln die Nutzung der Hello App ("Software").
+
+§2 Nutzungsrecht
+Sie erhalten ein einfaches, nicht-übertragbares Nutzungsrecht.
+
+§3 Eigenverantwortung
+Backups, Datensicherheit und Compliance liegen in Ihrer Verantwortung.
+
+§4 Gewährleistung
+Die Software wird "wie besehen" bereitgestellt. Haftung nur bei Vorsatz
+und grober Fahrlässigkeit.
+
+§5 Datenschutz
+Siehe separate Datenschutzerklärung im nächsten Schritt.
+
+§6 Schlussbestimmungen
+Es gilt deutsches Recht. Erfüllungsort ist der Sitz des Anbieters.
+
+[Damit du den "Akzeptieren"-Button aktivieren kannst, scrolle bitte
+bis ans Ende dieses Textes — die Wizard-Logik ist so konfiguriert,
+dass sie das verlangt (mustScroll: true).]
+
+— Ende —

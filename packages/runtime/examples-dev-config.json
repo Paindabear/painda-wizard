@@ -1,0 +1,55 @@
+{
+  "app": {
+    "id": "com.example.hello",
+    "name": "Hello App",
+    "version": "0.1.0",
+    "publisher": "Painda Tools",
+    "publisherUrl": "https://example.com",
+    "tagline": "A demo for painda-wizard"
+  },
+  "branding": {
+    "primaryColor": "#4f46e5",
+    "accentColor": "#a855f7",
+    "theme": "dark"
+  },
+  "pages": {
+    "welcome": {
+      "enabled": true,
+      "title": "Willkommen bei Hello App",
+      "subtitle": "Diese Anwendung wird auf deinem Computer installiert."
+    },
+    "license": {
+      "enabled": true,
+      "file": "license.txt",
+      "mustScroll": true
+    },
+    "privacy": {
+      "enabled": true,
+      "file": "privacy.txt"
+    },
+    "options": {
+      "enabled": true,
+      "allowChangeInstallPath": true,
+      "defaultPath": "${LOCALAPPDATA}/Programs/${appId}",
+      "desktopShortcut": true,
+      "startMenuShortcut": true,
+      "launchOnStartup": false
+    },
+    "finish": {
+      "runApp": true,
+      "links": [
+        { "label": "Documentation", "url": "https://example.com/docs" },
+        { "label": "Support", "url": "https://example.com/support" }
+      ]
+    }
+  },
+  "payload": {
+    "from": "fake-payload",
+    "executable": "Hello.exe"
+  },
+  "output": {
+    "dir": "dist-installer",
+    "filename": "${name}-Setup-${version}.exe",
+    "arch": "x64"
+  }
+}

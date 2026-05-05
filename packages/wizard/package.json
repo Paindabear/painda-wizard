@@ -1,0 +1,68 @@
+{
+  "name": "@painda/wizard",
+  "version": "0.1.1",
+  "description": "Modular Electron installer wizard — drop-in replacement for NSIS with a modern animated UI.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "import": "./dist/config.js"
+    }
+  },
+  "bin": {
+    "painda": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "bundled-runtime",
+    "templates"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "prepublishOnly": "node ../runtime/scripts/copy-to-wizard.mjs && npm run build"
+  },
+  "dependencies": {
+    "commander": "^12.1.0",
+    "electron-builder": "^26.8.1",
+    "jiti": "^2.4.2",
+    "kleur": "^4.1.5",
+    "zod": "^3.24.1"
+  },
+  "peerDependencies": {
+    "typescript": ">=5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "typescript": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "electron",
+    "installer",
+    "wizard",
+    "windows",
+    "setup",
+    "nsis",
+    "electron-builder"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/painda/wizard.git"
+  }
+}
