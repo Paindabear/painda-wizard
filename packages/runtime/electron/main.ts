@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { runInstall, type InstallProgress } from './installer/run';
 import { loadRuntimeConfig, type RuntimeConfig } from './config';
+import { assertSafeOpenUrl, assertSafeInstallPath, sha256OfFile } from './security';
 
 const IS_DEV  = process.env.PAINDA_DEV === '1';
 const IS_UPDATE = process.argv.includes('--painda-update');
@@ -40,7 +41,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       webSecurity: true,
     },
     show: false,
@@ -121,7 +122,8 @@ function registerIpc() {
   ipcMain.handle('painda:install', async (event, opts: { installPath: string; shortcuts: { desktop: boolean; startMenu: boolean } }) => {
     if (!runtimeConfig) runtimeConfig = await loadRuntimeConfig();
     const send = (p: InstallProgress) => event.sender.send('painda:install-progress', p);
-    return runInstall({ ...opts, installPath: resolvePathTokens(opts.installPath), config: runtimeConfig, onProgress: send });
+    const safePath = assertSafeInstallPath(resolvePathTokens(opts.installPath));
+    return runInstall({ ...opts, installPath: safePath, config: runtimeConfig, onProgress: send });
   });
 
   ipcMain.handle('painda:launch-app', async (_, exePath: string) => {
@@ -129,11 +131,16 @@ function registerIpc() {
   });
 
   ipcMain.handle('painda:open-url', async (_, url: string) => {
-    await shell.openExternal(url);
+    await shell.openExternal(assertSafeOpenUrl(url));
   });
 
   ipcMain.handle('painda:check-installed', async (_, installPath: string) => {
-    const resolvedPath = resolvePathTokens(installPath);
+    let resolvedPath: string;
+    try {
+      resolvedPath = assertSafeInstallPath(resolvePathTokens(installPath));
+    } catch {
+      return { installed: false, exeExists: false, resolvedPath: '' };
+    }
     const installed = fs.existsSync(resolvedPath);
     const exeExists = installed && runtimeConfig
       ? fs.existsSync(path.join(resolvedPath, runtimeConfig.payload.executable))
@@ -143,8 +150,22 @@ function registerIpc() {
 
   ipcMain.handle('painda:uninstall', async (_, installPath: string) => {
     try {
-      const script = path.join(installPath, 'uninstall.ps1');
+      const safePath = assertSafeInstallPath(installPath);
+      const script = path.join(safePath, 'uninstall.ps1');
       if (fs.existsSync(script)) {
+        // Verify the script hasn't been replaced since install. The
+        // expected hash is written into a sidecar `.sha256` file at
+        // install time. If the file or hash is missing, refuse to run
+        // the script and fall back to a plain directory delete.
+        const hashFile = script + '.sha256';
+        if (!fs.existsSync(hashFile)) {
+          throw new Error('uninstall script hash sidecar missing — refusing to run');
+        }
+        const expected = fs.readFileSync(hashFile, 'utf-8').trim().toLowerCase();
+        const actual = sha256OfFile(script);
+        if (expected !== actual) {
+          throw new Error('uninstall script hash mismatch — refusing to run');
+        }
         const { execFile } = await import('child_process');
         const { promisify } = await import('util');
         const exec = promisify(execFile);
@@ -154,7 +175,7 @@ function registerIpc() {
         ], { windowsHide: true });
       } else {
         // No script — just remove the directory directly
-        await fs.promises.rm(installPath, { recursive: true, force: true });
+        await fs.promises.rm(safePath, { recursive: true, force: true });
       }
       return { success: true };
     } catch (e) {

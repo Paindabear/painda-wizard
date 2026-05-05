@@ -185,12 +185,17 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       return;
     } catch { /* try next */ }
 
-    // PowerShell handles Explorer-locked files
+    // PowerShell handles Explorer-locked files. Both paths are
+    // embedded as PS single-quoted literals — any single quotes inside
+    // the path itself are doubled, which is PowerShell's escape rule
+    // for single-quoted strings. This blocks command injection via a
+    // crafted output filename or path.
+    const psQ = (s: string) => `'${s.replace(/'/g, "''")}'`;
     try {
       execFileSync('powershell.exe', [
         '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
         '-Command',
-        `Copy-Item -LiteralPath '${exeArtifact}' -Destination '${finalPath}' -Force`,
+        `Copy-Item -LiteralPath ${psQ(exeArtifact)} -Destination ${psQ(finalPath)} -Force`,
       ], { windowsHide: true });
       return;
     } catch { /* try next */ }
