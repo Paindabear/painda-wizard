@@ -11,10 +11,21 @@ interface Props {
 
 export function PrivacyPage({ onBack, onNext }: Props) {
   const [text, setText] = useState('');
+  const [loadError, setLoadError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    window.paindaAPI.readAsset('privacy').then(setText);
+    window.paindaAPI.readAsset('privacy')
+      .then((t) => {
+        if (!t || t.trim().length === 0) {
+          setLoadError('Datenschutztext konnte nicht geladen werden.');
+        } else {
+          setText(t);
+        }
+      })
+      .catch((e: unknown) => {
+        setLoadError((e as Error)?.message ?? 'Fehler beim Laden des Datenschutztextes.');
+      });
   }, []);
 
   return (
@@ -34,7 +45,9 @@ export function PrivacyPage({ onBack, onNext }: Props) {
           ref={scrollRef}
           className="painda-scroll absolute inset-0 overflow-y-auto p-5 text-[12.5px] leading-relaxed text-white/75 whitespace-pre-wrap font-mono"
         >
-          {text || 'Loading…'}
+          {loadError ? (
+            <span className="text-red-400/80">{loadError}</span>
+          ) : (text || 'Loading…')}
         </div>
         <div className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-neutral-950/80 to-transparent" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-neutral-950/80 to-transparent" />

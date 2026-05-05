@@ -60,3 +60,26 @@ export async function removeUninstallEntry(appId: string): Promise<void> {
     // Key may not exist (already uninstalled) — ignore
   }
 }
+
+const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+
+/**
+ * Register the app to launch when the current user signs in. The
+ * value data is the full path to the exe, double-quoted so paths with
+ * spaces survive Windows' command-line parsing.
+ */
+export async function registerRunOnStartup(valueName: string, exePath: string): Promise<void> {
+  await exec(
+    'reg.exe',
+    ['add', RUN_KEY, '/v', valueName, '/t', 'REG_SZ', '/d', `"${exePath}"`, '/f'],
+    { windowsHide: true },
+  );
+}
+
+export async function removeRunOnStartup(valueName: string): Promise<void> {
+  try {
+    await exec('reg.exe', ['delete', RUN_KEY, '/v', valueName, '/f'], { windowsHide: true });
+  } catch {
+    // Value may not exist — ignore
+  }
+}

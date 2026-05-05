@@ -46,6 +46,21 @@ export function App() {
     if (config.branding.fontFamily) {
       root.style.setProperty('--painda-font', config.branding.fontFamily);
     }
+
+    // Apply theme: 'auto' follows the OS preference and re-applies on
+    // change so the user can flip light/dark while the wizard is open.
+    const apply = () => {
+      const t = config.branding.theme;
+      const isDark = t === 'dark' ||
+        (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      root.classList.toggle('dark', isDark);
+    };
+    apply();
+    if (config.branding.theme === 'auto') {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      mq.addEventListener('change', apply);
+      return () => mq.removeEventListener('change', apply);
+    }
   }, [config]);
 
   const steps: Step[] = useMemo(() => {

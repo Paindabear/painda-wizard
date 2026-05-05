@@ -1,18 +1,16 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { IpcRendererEvent } from 'electron';
+import type { InstallProgress } from './installer/run';
 
 export interface InstallOptions {
   installPath: string;
   shortcuts: { desktop: boolean; startMenu: boolean };
 }
 
-export interface InstallProgressEvent {
-  phase: 'extract' | 'shortcuts' | 'registry' | 'cleanup' | 'done' | 'error';
-  /** 0..100 */
-  percent: number;
-  message?: string;
-  error?: string;
-}
+// Re-export the canonical progress shape so the renderer-side type
+// declaration in src/types.ts can stay aligned with the truth used in
+// the main process.
+export type InstallProgressEvent = InstallProgress;
 
 contextBridge.exposeInMainWorld('paindaAPI', {
   getConfig: () => ipcRenderer.invoke('painda:get-config'),

@@ -12,12 +12,28 @@ interface Props {
 
 export function LicensePage({ config, onBack, onNext }: Props) {
   const [text, setText] = useState<string>('');
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [scrolledToBottom, setScrolledToBottom] = useState(!config.pages.license?.mustScroll);
   const [accepted, setAccepted] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    window.paindaAPI.readAsset('license').then(setText);
+    window.paindaAPI.readAsset('license')
+      .then((t) => {
+        if (!t || t.trim().length === 0) {
+          setLoadError('Lizenztext konnte nicht geladen werden.');
+          setText('');
+          // Empty/missing license file shouldn't trap the user on this
+          // page — let them proceed instead of waiting for "Loading…".
+          setScrolledToBottom(true);
+        } else {
+          setText(t);
+        }
+      })
+      .catch((e: unknown) => {
+        setLoadError((e as Error)?.message ?? 'Fehler beim Laden der Lizenz.');
+        setScrolledToBottom(true);
+      });
   }, []);
 
   const onScroll = () => {
@@ -47,7 +63,9 @@ export function LicensePage({ config, onBack, onNext }: Props) {
           onScroll={onScroll}
           className="painda-scroll absolute inset-0 overflow-y-auto p-5 text-[12.5px] leading-relaxed text-white/75 whitespace-pre-wrap font-mono"
         >
-          {text || 'Loading…'}
+          {loadError ? (
+            <span className="text-red-400/80">{loadError}</span>
+          ) : (text || 'Loading…')}
         </div>
         {/* Fade out top + bottom */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-neutral-950/80 to-transparent" />

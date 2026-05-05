@@ -37,6 +37,9 @@ export interface RuntimeConfig {
   output: { dir: string; filename: string; arch: string };
 }
 
+// Mirror of InstallProgress from electron/installer/run.ts (renderer
+// can't share a tsconfig with electron/, so this is kept in sync by
+// hand). If you add a phase, update both.
 export interface InstallProgressEvent {
   phase: 'extract' | 'shortcuts' | 'registry' | 'finalize' | 'done' | 'error';
   percent: number;

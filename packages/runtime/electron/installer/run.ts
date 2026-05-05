@@ -3,8 +3,13 @@ import * as path from 'path';
 import { app } from 'electron';
 import type { RuntimeConfig } from '../config';
 import { copyRecursive } from './extract';
-import { createDesktopShortcut, createStartMenuShortcut } from './shortcuts';
-import { registerUninstallEntry, removeUninstallEntry } from './registry';
+import { createDesktopShortcut, createStartMenuShortcut, removeShortcut } from './shortcuts';
+import {
+  registerUninstallEntry,
+  removeUninstallEntry,
+  registerRunOnStartup,
+  removeRunOnStartup,
+} from './registry';
 import { psSingleQuote, sha256OfFile } from '../security';
 
 export interface InstallProgress {
@@ -61,6 +66,18 @@ export async function runInstall(opts: InstallOptions): Promise<InstallResult> {
     onProgress({ phase, percent, message });
   };
 
+  // LIFO stack of compensating actions for partial-install rollback.
+  // Each step pushes a cleanup *after* its work succeeds. On error we
+  // run them in reverse so the user is never left with a half-installed
+  // app: half-extracted files, dangling shortcuts, registry entries
+  // pointing at a directory that no longer exists.
+  const rollback: Array<() => Promise<void>> = [];
+  // Whether the install dir existed *before* we started copying. If
+  // it did, we leave it alone on rollback (only delete the files we
+  // wrote would be ideal, but that is much more invasive — instead we
+  // refuse to nuke a pre-existing directory).
+  const installPathPreExisted = fs.existsSync(installPath);
+
   try {
     // ---- Phase 1: Extract -----------------------------------------------
     const payloadSrc = path.join(
@@ -77,6 +94,11 @@ export async function runInstall(opts: InstallOptions): Promise<InstallResult> {
       const mbT = (bytesTotal / 1024 / 1024).toFixed(1);
       emit('extract', pct, 0, W_EXTRACT, `Kopiere Dateien… ${done}/${total} (${mb} / ${mbT} MB)`);
     });
+    rollback.push(async () => {
+      if (!installPathPreExisted) {
+        await fs.promises.rm(installPath, { recursive: true, force: true });
+      }
+    });
 
     emit('extract', 100, 0, W_EXTRACT, 'Dateien kopiert');
 
@@ -92,13 +114,26 @@ export async function runInstall(opts: InstallOptions): Promise<InstallResult> {
     };
 
     if (shortcuts.desktop) {
-      await createDesktopShortcut(shortcutOpts);
+      const lnk = await createDesktopShortcut(shortcutOpts);
+      rollback.push(() => removeShortcut(lnk));
       emit('shortcuts', 50, W_EXTRACT, W_SHORTCUTS, 'Desktop-Verknüpfung erstellt');
     }
+    let startMenuFolder: string | null = null;
     if (shortcuts.startMenu) {
       const pub = config.app.publisher;
       const folder = (pub && pub !== 'Unknown Publisher') ? pub : undefined;
-      await createStartMenuShortcut({ ...shortcutOpts, folder });
+      const lnk = await createStartMenuShortcut({ ...shortcutOpts, folder });
+      if (folder) startMenuFolder = path.dirname(lnk);
+      rollback.push(async () => {
+        await removeShortcut(lnk);
+        // Clean up the publisher sub-folder if we created it and it's now empty.
+        if (startMenuFolder) {
+          try {
+            const entries = await fs.promises.readdir(startMenuFolder);
+            if (entries.length === 0) await fs.promises.rmdir(startMenuFolder);
+          } catch { /* ignore */ }
+        }
+      });
       emit('shortcuts', 100, W_EXTRACT, W_SHORTCUTS, 'Startmenü-Verknüpfung erstellt');
     }
     emit('shortcuts', 100, W_EXTRACT, W_SHORTCUTS, 'Verknüpfungen erstellt');
@@ -124,6 +159,12 @@ export async function runInstall(opts: InstallOptions): Promise<InstallResult> {
       displayIcon:          exePath,
       estimatedSizeKb:      estimatedKb,
     });
+    rollback.push(() => removeUninstallEntry(config.app.id));
+
+    if (config.pages.options.launchOnStartup) {
+      await registerRunOnStartup(config.app.id, exePath);
+      rollback.push(() => removeRunOnStartup(config.app.id));
+    }
 
     emit('registry', 100, W_EXTRACT + W_SHORTCUTS, W_REGISTRY, 'In Windows registriert');
 
@@ -138,6 +179,7 @@ export async function runInstall(opts: InstallOptions): Promise<InstallResult> {
       desktopShortcut: shortcuts.desktop,
       startMenuShortcut: shortcuts.startMenu,
       publisher: config.app.publisher,
+      launchOnStartup: config.pages.options.launchOnStartup,
     });
 
     emit('finalize', 60, W_EXTRACT + W_SHORTCUTS + W_REGISTRY, W_FINALIZE, 'Überprüfe Installation…');
@@ -154,6 +196,12 @@ export async function runInstall(opts: InstallOptions): Promise<InstallResult> {
 
   } catch (e) {
     const err = (e as Error).message ?? String(e);
+    // Best-effort rollback. We swallow individual cleanup failures so
+    // a single broken step doesn't abort the rest of the unwind.
+    while (rollback.length > 0) {
+      const fn = rollback.pop()!;
+      try { await fn(); } catch { /* ignore */ }
+    }
     onProgress({ phase: 'error', percent: 0, error: err });
     return { success: false, installPath, exePath: '', error: err };
   }
@@ -171,6 +219,8 @@ interface UninstallScriptOpts {
   desktopShortcut: boolean;
   startMenuShortcut: boolean;
   publisher: string;
+  /** Whether the app registered itself in HKCU…\Run on install. */
+  launchOnStartup: boolean;
 }
 
 async function writeUninstallScript(o: UninstallScriptOpts): Promise<void> {
@@ -229,6 +279,15 @@ async function writeUninstallScript(o: UninstallScriptOpts): Promise<void> {
         `if (Test-Path -LiteralPath $sm) { Remove-Item -LiteralPath $sm -Force }`,
       );
     }
+  }
+
+  if (o.launchOnStartup) {
+    lines.push(
+      ``,
+      `# Remove auto-start (HKCU Run)`,
+      `$runKey = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'`,
+      `Remove-ItemProperty -Path $runKey -Name ${appIdLit} -ErrorAction SilentlyContinue`,
+    );
   }
 
   lines.push(
