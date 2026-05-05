@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('paindaAPI', {
   getConfig: () => ipcRenderer.invoke('painda:get-config'),
   readAsset: (name: 'license' | 'privacy') => ipcRenderer.invoke('painda:read-asset', name),
   getLaunchMode: () => ipcRenderer.invoke('painda:get-launch-mode'),
+  checkUpdateVersion: () => ipcRenderer.invoke('painda:check-update-version'),
   readLogoDataUrl: () => ipcRenderer.invoke('painda:read-logo'),
   resolveInstallPath: (p: string) => ipcRenderer.invoke('painda:resolve-path', p),
   chooseInstallPath: (defaultPath: string) => ipcRenderer.invoke('painda:choose-install-path', defaultPath),

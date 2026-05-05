@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import type { InstallProgressEvent, InstallResult, RuntimeConfig } from '../types';
+import type { InstallOpts } from '../App';
 
 interface Props {
   config: RuntimeConfig;
-  /** Pre-resolved install path (from Options or Maintenance). Falls back to sessionStorage. */
+  /** Pre-resolved install path (from Options or Maintenance "Reinstall"). */
   installPath?: string;
+  /** Full install opts from OptionsPage. May be null when entering via
+   *  Maintenance "Reinstall" — in that case we fall back to defaults. */
+  installOpts?: InstallOpts | null;
+  /** Called with the install result so App can hand it to Finish. */
+  onResult: (result: InstallResult) => void;
   onDone: () => void;
 }
 
@@ -18,7 +24,13 @@ const PHASE_LABEL: Record<InstallProgressEvent['phase'], string> = {
   error: 'Fehler',
 };
 
-export function ProgressPage({ config, installPath: installPathProp, onDone }: Props) {
+export function ProgressPage({
+  config,
+  installPath: installPathProp,
+  installOpts,
+  onResult,
+  onDone,
+}: Props) {
   const [progress, setProgress] = useState<InstallProgressEvent>({ phase: 'extract', percent: 0 });
   const [error, setError] = useState<string | null>(null);
   const startedRef = useRef(false);
@@ -42,19 +54,22 @@ export function ProgressPage({ config, installPath: installPathProp, onDone }: P
 
     const off = window.paindaAPI.onProgress(setProgress);
 
-    const stored = sessionStorage.getItem('painda:install-opts');
-    const parsed = stored ? JSON.parse(stored) : {
-      installPath: config.pages.options.defaultPath
-        .replace(/\$\{appId\}/g, config.app.id)
-        .replace(/\$\{appName\}/g, config.app.name),
-      shortcuts: { desktop: true, startMenu: true },
-    };
-    // installPathProp (from Maintenance "Reinstall") overrides sessionStorage path
-    if (installPathProp) parsed.installPath = installPathProp;
+    // Prefer the opts the user confirmed on the Options page. When the
+    // user instead came in via Maintenance "Reinstall", installOpts is
+    // null and we use the resolved path with default shortcut choices.
+    const fallbackPath = config.pages.options.defaultPath
+      .replace(/\$\{appId\}/g, config.app.id)
+      .replace(/\$\{appName\}/g, config.app.name);
+    const opts = installOpts
+      ? { ...installOpts, installPath: installPathProp ?? installOpts.installPath }
+      : {
+          installPath: installPathProp ?? fallbackPath,
+          shortcuts: { desktop: true, startMenu: true },
+        };
 
-    window.paindaAPI.install(parsed).then((res: InstallResult) => {
+    window.paindaAPI.install(opts).then((res: InstallResult) => {
       if (res.success) {
-        sessionStorage.setItem('painda:install-result', JSON.stringify(res));
+        onResult(res);
         setTimeout(onDone, 700);
       } else {
         setError(res.error || 'Unknown error');
@@ -62,7 +77,7 @@ export function ProgressPage({ config, installPath: installPathProp, onDone }: P
     });
 
     return off;
-  }, [config, onDone]);
+  }, [config, onDone, installPathProp, installOpts, onResult]);
 
   const r = 96;
   const c = 2 * Math.PI * r;

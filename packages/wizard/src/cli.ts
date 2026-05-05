@@ -41,33 +41,7 @@ program
     if (opts.scripts) {
       const pkgPath = resolve(cwd, 'package.json');
       if (existsSync(pkgPath)) {
-        try {
-          const raw = readFileSync(pkgPath, 'utf-8');
-          const pkg = JSON.parse(raw) as { scripts?: Record<string, string> };
-          pkg.scripts ??= {};
-          const toAdd: Record<string, string> = {
-            'build:installer': 'painda build',
-          };
-          const added: string[] = [];
-          for (const [name, cmd] of Object.entries(toAdd)) {
-            if (!pkg.scripts![name]) {
-              pkg.scripts![name] = cmd;
-              added.push(name);
-            }
-          }
-          if (added.length > 0) {
-            writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf-8');
-            console.log(
-              kleur.green('✓'),
-              'Added scripts to package.json:',
-              added.map(s => kleur.cyan(s)).join(', '),
-            );
-          } else {
-            console.log(kleur.gray('  package.json scripts already present — skipped'));
-          }
-        } catch {
-          console.log(kleur.yellow('⚠'), 'Could not update package.json (not valid JSON?)');
-        }
+        injectScripts(pkgPath);
       }
     }
 
@@ -145,6 +119,63 @@ program.parseAsync(process.argv).catch((e) => {
 });
 
 // ---------------------------------------------------------------------------
+
+function injectScripts(pkgPath: string): void {
+  let raw: string;
+  try {
+    raw = readFileSync(pkgPath, 'utf-8');
+  } catch (e) {
+    const err = e as NodeJS.ErrnoException;
+    console.log(
+      kleur.yellow('⚠'),
+      `Could not read package.json (${err.code ?? err.message}) — skipped`,
+    );
+    return;
+  }
+
+  let pkg: { scripts?: Record<string, string> };
+  try {
+    pkg = JSON.parse(raw) as { scripts?: Record<string, string> };
+  } catch (e) {
+    console.log(
+      kleur.yellow('⚠'),
+      `package.json contains invalid JSON: ${(e as Error).message} — skipped`,
+    );
+    return;
+  }
+
+  pkg.scripts ??= {};
+  const toAdd: Record<string, string> = {
+    'build:installer': 'painda build',
+  };
+  const added: string[] = [];
+  for (const [name, cmd] of Object.entries(toAdd)) {
+    if (!pkg.scripts![name]) {
+      pkg.scripts![name] = cmd;
+      added.push(name);
+    }
+  }
+
+  if (added.length === 0) {
+    console.log(kleur.gray('  package.json scripts already present — skipped'));
+    return;
+  }
+
+  try {
+    writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf-8');
+    console.log(
+      kleur.green('✓'),
+      'Added scripts to package.json:',
+      added.map(s => kleur.cyan(s)).join(', '),
+    );
+  } catch (e) {
+    const err = e as NodeJS.ErrnoException;
+    console.log(
+      kleur.yellow('⚠'),
+      `Could not write package.json (${err.code ?? err.message}) — skipped`,
+    );
+  }
+}
 
 const STARTER_CONFIG = `import { defineConfig } from '@painda/wizard';
 

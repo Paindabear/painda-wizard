@@ -61,7 +61,11 @@ declare global {
     paindaAPI: {
       getConfig: () => Promise<RuntimeConfig>;
       readAsset: (name: 'license' | 'privacy') => Promise<string>;
-      getLaunchMode: () => Promise<{ mode: 'install' | 'update'; updatePath: string | null }>;
+      getLaunchMode: () => Promise<{ mode: 'install' | 'update'; updatePath: string | null; allowDowngrade: boolean }>;
+      checkUpdateVersion: () => Promise<
+        | { ok: true;  installed: string | null; target: string; isDowngrade?: boolean; overrideAllowed?: boolean }
+        | { ok: false; installed: string;        target: string; isDowngrade: true;     overrideAllowed: boolean }
+      >;
       readLogoDataUrl: () => Promise<string | null>;
       resolveInstallPath: (p: string) => Promise<string>;
       checkInstalled: (installPath: string) => Promise<{ installed: boolean; exeExists: boolean }>;

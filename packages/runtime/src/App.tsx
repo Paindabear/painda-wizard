@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
-import type { RuntimeConfig, Step } from './types';
+import type { InstallResult, RuntimeConfig, Step } from './types';
+
+export interface InstallOpts {
+  installPath: string;
+  shortcuts: { desktop: boolean; startMenu: boolean };
+}
 import { Background } from './components/Background';
 import { Chrome } from './components/Chrome';
 import { StepIndicator } from './components/StepIndicator';
@@ -19,6 +24,13 @@ export function App() {
   const [history, setHistory] = useState<Step[]>([]);
   // Resolved install path (set by OptionsPage, used by MaintenancePage + ProgressPage)
   const [installPath, setInstallPath] = useState<string>('');
+  // Full install options (path + shortcuts) — held in App so a stale
+  // sessionStorage entry from a previous run can never leak into a
+  // fresh install. Set by OptionsPage, consumed by ProgressPage.
+  const [installOpts, setInstallOpts] = useState<InstallOpts | null>(null);
+  // Result of the install, populated by Progress/Update pages and
+  // displayed by Finish. Same anti-leak rationale as installOpts.
+  const [installResult, setInstallResult] = useState<InstallResult | null>(null);
 
   useEffect(() => {
     window.paindaAPI.getConfig().then(setConfig).catch(console.error);
@@ -89,11 +101,12 @@ export function App() {
     setStep(s);
   };
 
-  // Called by OptionsPage when user confirms install path.
+  // Called by OptionsPage when user confirms install path + shortcuts.
   // Check if already installed → route to Maintenance or Progress.
-  async function handleOptionsNext(resolvedPath: string) {
-    setInstallPath(resolvedPath);
-    const result = await window.paindaAPI.checkInstalled(resolvedPath);
+  async function handleOptionsNext(opts: InstallOpts) {
+    setInstallPath(opts.installPath);
+    setInstallOpts(opts);
+    const result = await window.paindaAPI.checkInstalled(opts.installPath);
     if (result.installed) {
       goTo('maintenance');
     } else {
@@ -155,17 +168,28 @@ export function App() {
             )}
             {step === 'progress' && (
               <PageShell key="progress">
-                <ProgressPage config={config} installPath={installPath} onDone={() => goTo('finish')} />
+                <ProgressPage
+                  config={config}
+                  installPath={installPath}
+                  installOpts={installOpts}
+                  onResult={setInstallResult}
+                  onDone={() => goTo('finish')}
+                />
               </PageShell>
             )}
             {step === 'update' && (
               <PageShell key="update">
-                <UpdatePage config={config} installPath={installPath} onDone={() => goTo('finish')} />
+                <UpdatePage
+                  config={config}
+                  installPath={installPath}
+                  onResult={setInstallResult}
+                  onDone={() => goTo('finish')}
+                />
               </PageShell>
             )}
             {step === 'finish' && (
               <PageShell key="finish">
-                <FinishPage config={config} />
+                <FinishPage config={config} result={installResult} />
               </PageShell>
             )}
           </AnimatePresence>

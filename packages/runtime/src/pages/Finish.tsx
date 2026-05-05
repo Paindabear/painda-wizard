@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, ExternalLink, Rocket } from 'lucide-react';
 import { Button } from '../components/Button';
@@ -7,16 +7,11 @@ import type { InstallResult, RuntimeConfig } from '../types';
 
 interface Props {
   config: RuntimeConfig;
+  result: InstallResult | null;
 }
 
-export function FinishPage({ config }: Props) {
+export function FinishPage({ config, result }: Props) {
   const [launch, setLaunch] = useState(config.pages.finish.runApp);
-  const [result, setResult] = useState<InstallResult | null>(null);
-
-  useEffect(() => {
-    const raw = sessionStorage.getItem('painda:install-result');
-    if (raw) setResult(JSON.parse(raw));
-  }, []);
 
   const handleClose = async () => {
     if (launch && result?.exePath) {

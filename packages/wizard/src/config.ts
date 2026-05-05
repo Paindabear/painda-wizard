@@ -149,7 +149,29 @@ export function defineConfig(config: PaindaConfigInput): PaindaConfigInput {
   return config;
 }
 
+/**
+ * Error thrown by `parseConfig` when validation fails. The `.message`
+ * is already formatted for direct printing — one line per invalid
+ * field, in the form `path.to.field: <reason>`. Distinct error type so
+ * the CLI can suppress its stack trace.
+ */
+export class PaindaConfigError extends Error {
+  constructor(public issues: readonly { path: string; message: string }[]) {
+    const body = issues
+      .map((i) => `  ${i.path || '(root)'}: ${i.message}`)
+      .join('\n');
+    super(`Config invalid:\n${body}`);
+    this.name = 'PaindaConfigError';
+  }
+}
+
 /** Parses + validates a config object, throwing on schema errors. */
 export function parseConfig(input: unknown): PaindaConfig {
-  return paindaConfigSchema.parse(input);
+  const result = paindaConfigSchema.safeParse(input);
+  if (result.success) return result.data;
+  const issues = result.error.issues.map((i) => ({
+    path: i.path.map(String).join('.'),
+    message: i.message,
+  }));
+  throw new PaindaConfigError(issues);
 }

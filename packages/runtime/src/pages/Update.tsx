@@ -5,6 +5,8 @@ import type { InstallProgressEvent, InstallResult, RuntimeConfig } from '../type
 interface Props {
   config: RuntimeConfig;
   installPath: string;
+  /** Called with the install result so App can hand it to Finish. */
+  onResult: (result: InstallResult) => void;
   onDone: () => void;
 }
 
@@ -113,7 +115,7 @@ function PercentCounter({ value }: { value: number }) {
 }
 
 // ─── Main page ─────────────────────────────────────────────────────────────
-export function UpdatePage({ config, installPath, onDone }: Props) {
+export function UpdatePage({ config, installPath, onResult, onDone }: Props) {
   const [progress, setProgress] = useState<InstallProgressEvent>({ phase: 'extract', percent: 0 });
   const [error, setError] = useState<string | null>(null);
   const startedRef = useRef(false);
@@ -129,22 +131,37 @@ export function UpdatePage({ config, installPath, onDone }: Props) {
 
     const off = window.paindaAPI.onProgress(setProgress);
 
-    const opts = {
-      installPath,
-      shortcuts: { desktop: true, startMenu: true },
-    };
+    // Block downgrades unless the launcher passed --painda-allow-downgrade.
+    // Without this, an older installer could roll users back over a security
+    // patch without them noticing.
+    const run = async () => {
+      const check = await window.paindaAPI.checkUpdateVersion();
+      if (!check.ok && check.isDowngrade) {
+        setError(
+          `Downgrade wurde abgelehnt: installiert ${check.installed}, ` +
+          `dieses Paket ist Version ${check.target}. ` +
+          `Falls beabsichtigt: Installer mit --painda-allow-downgrade neu starten.`,
+        );
+        return;
+      }
 
-    window.paindaAPI.install(opts).then((res: InstallResult) => {
+      const opts = {
+        installPath,
+        shortcuts: { desktop: true, startMenu: true },
+      };
+
+      const res: InstallResult = await window.paindaAPI.install(opts);
       if (res.success) {
-        sessionStorage.setItem('painda:install-result', JSON.stringify(res));
+        onResult(res);
         setTimeout(onDone, 1600);
       } else {
         setError(res.error ?? 'Unbekannter Fehler');
       }
-    });
+    };
+    run();
 
     return off;
-  }, [installPath, onDone]);
+  }, [installPath, onDone, onResult]);
 
   const isDone  = progress.phase === 'done';
   const isError = progress.phase === 'error' || error !== null;

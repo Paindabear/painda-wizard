@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync, cpSync, rmSync, statSync, readdirSync, renameSync } from 'node:fs';
-import { resolve, dirname, join, isAbsolute } from 'node:path';
+import { existsSync, mkdirSync, writeFileSync, cpSync, rmSync, statSync, readdirSync, renameSync } from 'node:fs';
+import { resolve, dirname, join, isAbsolute, extname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -36,6 +36,13 @@ export interface BuildResult {
  * need to install Electron or electron-builder themselves.
  */
 export async function build(options: BuildOptions): Promise<BuildResult> {
+  if (process.platform !== 'win32') {
+    throw new Error(
+      `painda build only runs on Windows (got platform: ${process.platform}). ` +
+      'Cross-compilation is not supported — see README for the list of Windows-only features.',
+    );
+  }
+
   const t0 = Date.now();
   const { config, rootDir, verbose } = options;
   const log = (msg: string) => console.log(kleur.gray('  ›'), msg);
@@ -147,6 +154,22 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
   log('invoking electron-builder...');
   const t1 = Date.now();
 
+  // Wrapper for non-fatal cleanup so we surface the cause in verbose
+  // mode. A silent rmSync that fails (e.g. %TEMP% full or a stale
+  // process holding a handle) used to make follow-up builds fail with
+  // "stage dir already exists" with no clue why — `--verbose` now
+  // shows the underlying errno.
+  const safeRm = (p: string, label: string): void => {
+    try {
+      rmSync(p, { recursive: true, force: true });
+    } catch (e) {
+      if (verbose) {
+        const err = e as NodeJS.ErrnoException;
+        log(kleur.yellow('⚠') + ` cleanup failed (${label}): ${err.code ?? err.message}`);
+      }
+    }
+  };
+
   let artifacts: string[];
   try {
     artifacts = await electronBuilderBuild({
@@ -158,7 +181,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     });
   } catch (e) {
     // Always clean up the stage dir — even on failure — to avoid filling %TEMP%
-    try { rmSync(stageDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    safeRm(stageDir, 'stage dir');
     throw e;
   }
 
@@ -168,7 +191,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
 
   const exeArtifact = artifacts.find(a => a.endsWith('.exe'));
   if (!exeArtifact) {
-    try { rmSync(stageDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    safeRm(stageDir, 'stage dir');
     throw new Error('electron-builder did not produce an .exe artifact');
   }
 
@@ -202,21 +225,21 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
 
     // Last resort: park the old file, copy fresh, delete parked
     const parked = finalPath + '.__old__';
-    try { rmSync(parked, { force: true }); } catch { /* ignore */ }
+    safeRm(parked, 'stale __old__');
     renameSync(finalPath, parked);   // moves, not copies — works even if open for read
     cpSync(exeArtifact, finalPath);
-    try { rmSync(parked, { force: true }); } catch { /* ignore */ }
+    safeRm(parked, 'parked __old__');
   };
 
   try {
     tryCopy();
   } catch (e) {
-    try { rmSync(stageDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    safeRm(stageDir, 'stage dir');
     throw e;
   }
 
   // Always clean up the stage dir after a successful copy
-  try { rmSync(stageDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  safeRm(stageDir, 'stage dir');
 
   return {
     installerPath: finalPath,
@@ -233,11 +256,6 @@ function resolveRel(rootDir: string, p: string): string {
 
 function applyTemplate(template: string, vars: Record<string, string>): string {
   return template.replace(/\$\{(\w+)\}/g, (_, k) => vars[k] ?? `\${${k}}`);
-}
-
-function extname(p: string): string {
-  const m = p.match(/\.[^./\\]+$/);
-  return m ? m[0] : '';
 }
 
 function dirSize(p: string): number {
@@ -289,5 +307,3 @@ function resolveRuntimeRoot(): string {
   );
 }
 
-// Suppress unused-import warning during refactor
-void readFileSync;

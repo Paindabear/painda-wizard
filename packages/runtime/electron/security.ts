@@ -91,3 +91,39 @@ export function sha256OfFile(p: string): string {
   const data = fs.readFileSync(p);
   return crypto.createHash('sha256').update(data).digest('hex');
 }
+
+/**
+ * Compare two semver-ish strings. Returns -1/0/1 for a<b, a==b, a>b.
+ * Pulls just enough of semver to gate downgrades:
+ *   - numeric major.minor.patch compare
+ *   - any version *without* a prerelease suffix sorts higher than
+ *     one *with* the same main triple (per semver)
+ *   - prerelease tags are compared lexicographically, which is good
+ *     enough for "alpha < beta < rc" but won't get the rare numeric
+ *     prerelease-id case right
+ *
+ * Non-numeric main parts fall back to whole-string compare so the
+ * function never throws on weird inputs from the wild.
+ */
+export function compareSemver(a: string, b: string): -1 | 0 | 1 {
+  const parse = (v: string) => {
+    const [main = '', pre = ''] = v.split('-', 2);
+    return { main: main.split('.').map((n) => Number(n)), pre };
+  };
+  const A = parse(a);
+  const B = parse(b);
+  const len = Math.max(A.main.length, B.main.length);
+  for (let i = 0; i < len; i++) {
+    const ai = A.main[i] ?? 0;
+    const bi = B.main[i] ?? 0;
+    if (Number.isNaN(ai) || Number.isNaN(bi)) {
+      return a < b ? -1 : a > b ? 1 : 0;
+    }
+    if (ai < bi) return -1;
+    if (ai > bi) return 1;
+  }
+  if (A.pre === '' && B.pre === '') return 0;
+  if (A.pre === '') return 1;
+  if (B.pre === '') return -1;
+  return A.pre < B.pre ? -1 : A.pre > B.pre ? 1 : 0;
+}

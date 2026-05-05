@@ -3,10 +3,12 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { runInstall, type InstallProgress } from './installer/run';
 import { loadRuntimeConfig, type RuntimeConfig } from './config';
-import { assertSafeOpenUrl, assertSafeInstallPath, sha256OfFile } from './security';
+import { assertSafeOpenUrl, assertSafeInstallPath, sha256OfFile, compareSemver } from './security';
+import { getInstalledVersion } from './installer/registry';
 
 const IS_DEV  = process.env.PAINDA_DEV === '1';
 const IS_UPDATE = process.argv.includes('--painda-update');
+const ALLOW_DOWNGRADE = process.argv.includes('--painda-allow-downgrade');
 const UPDATE_PATH = (() => {
   const i = process.argv.indexOf('--install-path');
   return i >= 0 ? process.argv[i + 1] ?? null : null;
@@ -82,7 +84,25 @@ function registerIpc() {
   ipcMain.handle('painda:get-launch-mode', () => ({
     mode: IS_UPDATE ? 'update' : 'install',
     updatePath: UPDATE_PATH,
+    allowDowngrade: ALLOW_DOWNGRADE,
   }));
+
+  ipcMain.handle('painda:check-update-version', async () => {
+    if (!runtimeConfig) runtimeConfig = await loadRuntimeConfig();
+    const installed = await getInstalledVersion(runtimeConfig.app.id);
+    if (!installed) {
+      // First install via update mode (or registry was wiped) — let it proceed.
+      return { ok: true as const, installed: null, target: runtimeConfig.app.version };
+    }
+    const cmp = compareSemver(runtimeConfig.app.version, installed);
+    return {
+      ok: cmp >= 0 || ALLOW_DOWNGRADE,
+      installed,
+      target: runtimeConfig.app.version,
+      isDowngrade: cmp < 0,
+      overrideAllowed: ALLOW_DOWNGRADE,
+    };
+  });
 
   ipcMain.handle('painda:read-logo', async () => {
     const dir = IS_DEV

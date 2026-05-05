@@ -4,12 +4,14 @@ import { FolderOpen, Monitor, MousePointer2 } from 'lucide-react';
 import { Header, Footer } from './License';
 import { Button } from '../components/Button';
 import type { RuntimeConfig } from '../types';
+import type { InstallOpts } from '../App';
 
 interface Props {
   config: RuntimeConfig;
   onBack: () => void;
-  /** Called with the resolved install path so App can check existing installation. */
-  onNext: (resolvedInstallPath: string) => void;
+  /** Called with the chosen install path + shortcut prefs. App routes to
+   *  Maintenance (if already installed) or Progress next. */
+  onNext: (opts: InstallOpts) => void;
 }
 
 export function OptionsPage({ config, onBack, onNext }: Props) {
@@ -31,11 +33,7 @@ export function OptionsPage({ config, onBack, onNext }: Props) {
   };
 
   const handleNext = () => {
-    sessionStorage.setItem('painda:install-opts', JSON.stringify({
-      installPath,
-      shortcuts: { desktop, startMenu },
-    }));
-    onNext(installPath);
+    onNext({ installPath, shortcuts: { desktop, startMenu } });
   };
 
   return (

@@ -61,6 +61,29 @@ export async function removeUninstallEntry(appId: string): Promise<void> {
   }
 }
 
+/**
+ * Read DisplayVersion from the HKCU Uninstall entry that we wrote on
+ * install. Returns `null` if the key is missing (= not installed) or
+ * the value couldn't be parsed.
+ */
+export async function getInstalledVersion(appId: string): Promise<string | null> {
+  const key = `${UNINSTALL_KEY_PREFIX}\\${appId}`;
+  try {
+    const { stdout } = await exec(
+      'reg.exe',
+      ['query', key, '/v', 'DisplayVersion'],
+      { windowsHide: true },
+    );
+    // Output looks like:
+    //   HKEY_CURRENT_USER\Software\…\appId
+    //       DisplayVersion    REG_SZ    1.2.3
+    const match = stdout.match(/DisplayVersion\s+REG_SZ\s+(.+?)\s*$/m);
+    return match?.[1]?.trim() ?? null;
+  } catch {
+    return null;
+  }
+}
+
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 
 /**
