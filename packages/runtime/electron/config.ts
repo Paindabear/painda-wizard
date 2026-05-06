@@ -31,6 +31,7 @@ export interface RuntimeConfig {
       enabled: boolean;
       allowChangeInstallPath: boolean;
       defaultPath: string;
+      installMode: 'per-user' | 'per-machine';
       desktopShortcut: boolean;
       startMenuShortcut: boolean;
       launchOnStartup: boolean;
@@ -42,20 +43,37 @@ export interface RuntimeConfig {
   };
   payload: { from: string; executable: string };
   output: { dir: string; filename: string; arch: string };
+  hooks?: {
+    /** Filename inside resources/hooks/ — pre-install PS script. */
+    preInstall?: string;
+    /** Filename inside resources/hooks/ — post-install PS script. */
+    postInstall?: string;
+  };
 }
 
 const CONFIG_FILE = 'painda.runtime-config.json';
+const IS_DEV = process.env.PAINDA_DEV === '1';
 
 export async function loadRuntimeConfig(): Promise<RuntimeConfig> {
-  const candidates = [
-    // Development: monorepo root holds an examples-dev-config.json
-    path.resolve(__dirname, '../../examples-dev-config.json'),
-    // Production: the CLI injects the file alongside the runtime
-    path.resolve(__dirname, '..', CONFIG_FILE),
-    path.resolve(__dirname, '../..', CONFIG_FILE),
-    // Inside Electron resources dir
-    path.resolve(process.resourcesPath || '', CONFIG_FILE),
-  ];
+  // In production we ONLY trust the file the CLI injected next to the
+  // runtime (or in Electron's resources/). The dev-only example config
+  // lives in the monorepo root and must never win in a packaged build —
+  // if it accidentally got bundled it would silently override the real
+  // consumer config.
+  const candidates = IS_DEV
+    ? [
+        // Development: monorepo root holds an examples-dev-config.json
+        path.resolve(__dirname, '../../examples-dev-config.json'),
+        path.resolve(__dirname, '..', CONFIG_FILE),
+        path.resolve(__dirname, '../..', CONFIG_FILE),
+        path.resolve(process.resourcesPath || '', CONFIG_FILE),
+      ]
+    : [
+        // Production: only these locations are trusted.
+        path.resolve(__dirname, '..', CONFIG_FILE),
+        path.resolve(__dirname, '../..', CONFIG_FILE),
+        path.resolve(process.resourcesPath || '', CONFIG_FILE),
+      ];
   for (const p of candidates) {
     if (fs.existsSync(p)) {
       const raw = fs.readFileSync(p, 'utf-8');

@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { RefreshCw, Wrench, Trash2, Loader2 } from 'lucide-react';
+import { RefreshCw, Wrench, Trash2, Loader2, Check, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import type { RuntimeConfig } from '../types';
 
@@ -13,13 +13,12 @@ interface Props {
 type Action = 'reinstall' | 'repair' | 'uninstall' | null;
 
 const ITEM = {
-  hidden: { opacity: 0, y: 14, filter: 'blur(6px)' },
-  show:   { opacity: 1, y: 0,  filter: 'blur(0px)', transition: { type: 'spring' as const, stiffness: 220, damping: 22 } },
+  hidden: { opacity: 0, y: 6 },
+  show:   { opacity: 1, y: 0, transition: { duration: 0.3, ease: [0.22, 1, 0.36, 1] as const } },
 };
-
 const STAGGER = {
   hidden: {},
-  show: { transition: { staggerChildren: 0.07, delayChildren: 0.1 } },
+  show: { transition: { staggerChildren: 0.04, delayChildren: 0.05 } },
 };
 
 export function MaintenancePage({ config, installPath, onReinstall, onDone }: Props) {
@@ -33,102 +32,134 @@ export function MaintenancePage({ config, installPath, onReinstall, onDone }: Pr
     const res = await window.paindaAPI.uninstall(installPath);
     if (res.success) {
       setUninstallDone(true);
-      setTimeout(onDone, 1200);
+      setTimeout(onDone, 900);
     } else {
       setError(res.error ?? 'Deinstallation fehlgeschlagen');
     }
     setBusy(null);
   }
 
-  const options = [
+  // No coloured borders — the row choice is conveyed by typography
+  // and a single icon. "Destructive" gets a tone shift, not a stripe.
+  const options: Array<{
+    id: NonNullable<Action>;
+    icon: typeof RefreshCw;
+    label: string;
+    sub: string;
+    destructive?: boolean;
+    action: () => void;
+  }> = [
     {
-      id: 'reinstall' as const,
+      id: 'reinstall',
       icon: RefreshCw,
       label: 'Neu installieren',
       sub: 'Alle Dateien werden überschrieben',
-      color: 'text-blue-400',
-      bg: 'hover:bg-blue-500/10 border-blue-500/20 hover:border-blue-500/50',
       action: () => { setBusy('reinstall'); onReinstall(); },
     },
     {
-      id: 'repair' as const,
+      id: 'repair',
       icon: Wrench,
       label: 'Reparieren',
-      sub: 'Beschädigte oder fehlende Dateien wiederherstellen',
-      color: 'text-amber-400',
-      bg: 'hover:bg-amber-500/10 border-amber-500/20 hover:border-amber-500/50',
+      sub: 'Fehlende Dateien wiederherstellen',
       action: () => { setBusy('repair'); onReinstall(); },
     },
     {
-      id: 'uninstall' as const,
+      id: 'uninstall',
       icon: Trash2,
       label: 'Deinstallieren',
-      sub: `${config.app.name} vollständig entfernen`,
-      color: 'text-red-400',
-      bg: 'hover:bg-red-500/10 border-red-500/20 hover:border-red-500/50',
+      sub: `${config.app.name} entfernen`,
+      destructive: true,
       action: handleUninstall,
     },
   ];
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center px-8">
+    <div className="flex-1 flex flex-col px-2">
       <AnimatePresence mode="wait">
         {uninstallDone ? (
           <motion.div
             key="done"
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="text-center"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="flex-1 flex flex-col justify-center"
           >
-            <motion.div
-              className="size-16 rounded-full bg-green-500/15 border border-green-500/40 flex items-center justify-center mx-auto mb-4 text-green-400 text-2xl"
-              initial={{ scale: 0 }}
-              animate={{ scale: 1 }}
-              transition={{ type: 'spring', stiffness: 260, damping: 20 }}
-            >
-              ✓
-            </motion.div>
-            <div className="text-base font-medium">{config.app.name} wurde deinstalliert</div>
+            <div className="size-10 rounded-md flex items-center justify-center mb-4"
+                 style={{ backgroundColor: 'rgba(34,197,94,0.10)', border: '1px solid rgba(34,197,94,0.25)' }}>
+              <Check size={18} className="text-emerald-300" />
+            </div>
+            <div className="text-[18px] font-medium tracking-tight">
+              {config.app.name} wurde deinstalliert
+            </div>
+            <div className="mt-1 text-[12px] text-white/45">
+              Alle Verknüpfungen und Registry-Einträge wurden entfernt.
+            </div>
           </motion.div>
         ) : (
-          <motion.div key="options" variants={STAGGER} initial="hidden" animate="show" className="w-full max-w-sm">
-            <motion.div variants={ITEM} className="text-center mb-7">
-              <div className="text-[11px] uppercase tracking-wider text-white/40 mb-1">
-                Bereits installiert in
+          <motion.div
+            key="options"
+            variants={STAGGER}
+            initial="hidden"
+            animate="show"
+            exit={{ opacity: 0 }}
+            className="flex-1 flex flex-col justify-center"
+          >
+            <motion.div variants={ITEM} className="mb-1">
+              <div className="text-[10.5px] uppercase tracking-[0.14em] text-white/35 mb-1">
+                Bereits installiert
               </div>
-              <div className="text-xs text-white/60 font-mono break-all">{installPath}</div>
+              <div className="text-[12px] text-white/55 font-mono break-all leading-snug">
+                {installPath}
+              </div>
             </motion.div>
 
-            <div className="space-y-3">
-              {options.map(opt => (
-                <motion.button
-                  key={opt.id}
-                  variants={ITEM}
-                  onClick={opt.action}
-                  disabled={busy !== null}
-                  className={`w-full flex items-center gap-4 px-4 py-3.5 rounded-xl border bg-white/[0.03] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${opt.bg}`}
-                  whileHover={{ scale: busy ? 1 : 1.015 }}
-                  whileTap={{ scale: busy ? 1 : 0.985 }}
-                >
-                  <div className={`shrink-0 size-9 rounded-lg bg-white/5 flex items-center justify-center ${opt.color}`}>
-                    {busy === opt.id
-                      ? <Loader2 size={18} className="animate-spin" />
-                      : <opt.icon size={18} />
-                    }
-                  </div>
-                  <div className="text-left">
-                    <div className="text-sm font-medium">{opt.label}</div>
-                    <div className="text-[11.5px] text-white/45 mt-0.5">{opt.sub}</div>
-                  </div>
-                </motion.button>
-              ))}
-            </div>
+            <motion.div variants={ITEM} className="mt-7">
+              <ul className="divide-y" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
+                {options.map((opt) => (
+                  <li key={opt.id} style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
+                    <button
+                      onClick={opt.action}
+                      disabled={busy !== null}
+                      className={[
+                        'group w-full flex items-center gap-4 py-3.5',
+                        'transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
+                        'hover:bg-white/[0.02]',
+                        opt.destructive ? 'text-red-200/85 hover:text-red-100' : 'text-white/80 hover:text-white',
+                      ].join(' ')}
+                    >
+                      <div
+                        className="shrink-0 size-9 rounded-md flex items-center justify-center"
+                        style={{
+                          backgroundColor: opt.destructive
+                            ? 'rgba(239,68,68,0.06)'
+                            : 'rgba(255,255,255,0.04)',
+                          border: '1px solid rgba(255,255,255,0.06)',
+                        }}
+                      >
+                        {busy === opt.id
+                          ? <Loader2 size={15} className="animate-spin" />
+                          : <opt.icon size={15} />
+                        }
+                      </div>
+                      <div className="flex-1 text-left">
+                        <div className="text-[13px] font-medium tracking-tight">{opt.label}</div>
+                        <div className="text-[11.5px] text-white/40 mt-0.5">{opt.sub}</div>
+                      </div>
+                      <ChevronRight
+                        size={14}
+                        className="text-white/15 group-hover:text-white/45 transition-colors"
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </motion.div>
 
             {error && (
               <motion.div
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="mt-4 text-xs text-red-400 text-center"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="mt-4 text-[12px] text-red-300/85"
               >
                 {error}
               </motion.div>

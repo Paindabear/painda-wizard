@@ -17,6 +17,7 @@ import { MaintenancePage } from './pages/Maintenance';
 import { ProgressPage } from './pages/Progress';
 import { UpdatePage } from './pages/Update';
 import { FinishPage } from './pages/Finish';
+import { AppRunningPage } from './pages/AppRunning';
 
 export function App() {
   const [config, setConfig] = useState<RuntimeConfig | null>(null);
@@ -31,6 +32,10 @@ export function App() {
   // Result of the install, populated by Progress/Update pages and
   // displayed by Finish. Same anti-leak rationale as installOpts.
   const [installResult, setInstallResult] = useState<InstallResult | null>(null);
+  // Target step to resume to after the AppRunning gate clears. Set
+  // when we detect a locked .exe before extract; cleared by the gate
+  // page's onContinue.
+  const [pendingStep, setPendingStep] = useState<Step | null>(null);
 
   useEffect(() => {
     window.paindaAPI.getConfig().then(setConfig).catch(console.error);
@@ -38,13 +43,22 @@ export function App() {
 
   // Detect update mode on mount — if the installer was launched with --painda-update,
   // skip all wizard pages and jump straight to the update progress screen.
+  // We MUST check that the target app isn't running first, otherwise the
+  // extract will hit EBUSY on the locked .exe. If running, route to the
+  // AppRunning gate with 'update' as the resume target.
   useEffect(() => {
-    window.paindaAPI.getLaunchMode().then(({ mode, updatePath }) => {
-      if (mode === 'update') {
-        setInstallPath(updatePath ?? '');
+    (async () => {
+      const { mode, updatePath } = await window.paindaAPI.getLaunchMode();
+      if (mode !== 'update') return;
+      setInstallPath(updatePath ?? '');
+      const r = await window.paindaAPI.checkAppRunning();
+      if (r.running) {
+        setPendingStep('update');
+        setStep('app-running');
+      } else {
         setStep('update');
       }
-    }).catch(console.error);
+    })().catch(console.error);
   }, []);
 
   // Inject brand color + font as CSS variables so the entire app reacts.
@@ -103,12 +117,41 @@ export function App() {
 
   // Called by OptionsPage when user confirms install path + shortcuts.
   // Check if already installed → route to Maintenance or Progress.
+  // If the target app is currently running, gate via 'app-running' first.
   async function handleOptionsNext(opts: InstallOpts) {
     setInstallPath(opts.installPath);
     setInstallOpts(opts);
-    const result = await window.paindaAPI.checkInstalled(opts.installPath);
-    if (result.installed) {
+    const installed = await window.paindaAPI.checkInstalled(opts.installPath);
+    if (installed.installed) {
+      // Going into Maintenance — running-app check happens there too
+      // (uninstall/repair touches the .exe). For simplicity gate here.
+      const r = await window.paindaAPI.checkAppRunning();
+      if (r.running) {
+        setPendingStep('maintenance');
+        goTo('app-running');
+        return;
+      }
       goTo('maintenance');
+      return;
+    }
+    // Fresh install: only need the gate if a leftover process holds
+    // a lock on the install dir (rare, but possible if the user just
+    // killed the old install).
+    const r = await window.paindaAPI.checkAppRunning();
+    if (r.running) {
+      setPendingStep('progress');
+      goTo('app-running');
+      return;
+    }
+    goNext();
+  }
+
+  // Called by AppRunningPage once the app is no longer running.
+  function handleAppClosed() {
+    const target = pendingStep;
+    setPendingStep(null);
+    if (target) {
+      setStep(target);
     } else {
       goNext();
     }
@@ -131,10 +174,10 @@ export function App() {
       <Background theme={config.branding.theme} />
       <Chrome appName={config.app.name} step={step} />
 
-      <main className="absolute inset-0 pt-10 px-10 pb-6 flex flex-col">
-        {step !== 'update' && <StepIndicator steps={steps} current={step} />}
+      <main className="absolute inset-0 pt-9 px-8 pb-5 flex flex-col">
+        {step !== 'update' && step !== 'app-running' && <StepIndicator steps={steps} current={step} />}
 
-        <div className="relative flex-1 mt-6 overflow-hidden">
+        <div className="relative flex-1 mt-5 overflow-hidden">
           <AnimatePresence mode="wait" initial={false}>
             {step === 'welcome' && (
               <PageShell key="welcome">
@@ -174,6 +217,11 @@ export function App() {
                   installOpts={installOpts}
                   onResult={setInstallResult}
                   onDone={() => goTo('finish')}
+                  onCancelled={() => {
+                    setHistory([]);
+                    setInstallResult(null);
+                    setStep('welcome');
+                  }}
                 />
               </PageShell>
             )}
@@ -184,6 +232,18 @@ export function App() {
                   installPath={installPath}
                   onResult={setInstallResult}
                   onDone={() => goTo('finish')}
+                />
+              </PageShell>
+            )}
+            {step === 'app-running' && (
+              <PageShell key="app-running">
+                <AppRunningPage
+                  config={config}
+                  onContinue={handleAppClosed}
+                  onBack={() => {
+                    setPendingStep(null);
+                    goBack();
+                  }}
                 />
               </PageShell>
             )}
@@ -202,9 +262,14 @@ export function App() {
 function PageShell({ children }: { children: React.ReactNode }) {
   return (
     <motion.div
-      initial={{ opacity: 0, x: 24, filter: 'blur(8px)' }}
-      animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
-      exit={{ opacity: 0, x: -24, filter: 'blur(8px)' }}
+      // Page transitions are short-distance + crisp. The 2026 pass
+      // dropped the blur-filter exit (it read as hangover from
+      // glassmorphism) and tightened the slide so it doesn't draw
+      // attention away from content.
+      initial={{ opacity: 0, x: 12 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: -12 }}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
       className="absolute inset-0 flex flex-col"
     >
       {children}

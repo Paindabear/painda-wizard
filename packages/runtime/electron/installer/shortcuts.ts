@@ -3,6 +3,7 @@ import { promisify } from 'util';
 import * as fs from 'fs';
 import * as path from 'path';
 import { app } from 'electron';
+import { psSingleQuote } from '../security';
 
 const exec = promisify(execFile);
 
@@ -11,6 +12,12 @@ const exec = promisify(execFile);
  *
  * Approach: shell out to PowerShell, use the WScript.Shell COM object.
  * Pure built-in, no native deps, works on every supported Windows version.
+ *
+ * Security: All user-controlled values are embedded as PowerShell *single-quoted*
+ * literals. Double-quoted PS strings expand `$()`, `${}` and backticks — using
+ * them with user paths (e.g. `C:\Users\foo\$(calc).exe`) is a code-execution
+ * vector. Single quotes treat everything as literal text; the only escape is
+ * doubling a single quote (handled by `psSingleQuote`).
  */
 async function createLnk(opts: {
   shortcutPath: string;
@@ -20,15 +27,15 @@ async function createLnk(opts: {
   description?: string;
   iconLocation?: string;
 }): Promise<void> {
-  const escape = (s: string) => s.replace(/"/g, '`"');
+  const q = (s: string) => `'${psSingleQuote(s)}'`;
   const ps = [
     `$WshShell = New-Object -ComObject WScript.Shell`,
-    `$Shortcut = $WshShell.CreateShortcut("${escape(opts.shortcutPath)}")`,
-    `$Shortcut.TargetPath = "${escape(opts.targetPath)}"`,
-    opts.arguments && `$Shortcut.Arguments = "${escape(opts.arguments)}"`,
-    opts.workingDirectory && `$Shortcut.WorkingDirectory = "${escape(opts.workingDirectory)}"`,
-    opts.description && `$Shortcut.Description = "${escape(opts.description)}"`,
-    opts.iconLocation && `$Shortcut.IconLocation = "${escape(opts.iconLocation)}"`,
+    `$Shortcut = $WshShell.CreateShortcut(${q(opts.shortcutPath)})`,
+    `$Shortcut.TargetPath = ${q(opts.targetPath)}`,
+    opts.arguments && `$Shortcut.Arguments = ${q(opts.arguments)}`,
+    opts.workingDirectory && `$Shortcut.WorkingDirectory = ${q(opts.workingDirectory)}`,
+    opts.description && `$Shortcut.Description = ${q(opts.description)}`,
+    opts.iconLocation && `$Shortcut.IconLocation = ${q(opts.iconLocation)}`,
     `$Shortcut.Save()`,
   ].filter(Boolean).join('; ');
 

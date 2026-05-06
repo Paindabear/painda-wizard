@@ -10,10 +10,12 @@ import {
   registerRunOnStartup,
   removeRunOnStartup,
 } from './registry';
-import { psSingleQuote, sha256OfFile } from '../security';
+import type { InstallLogger } from '../logger';
+import { writeUninstallScript } from './uninstall-script';
+import { runHook, resolveHookPath } from './hooks';
 
 export interface InstallProgress {
-  phase: 'extract' | 'shortcuts' | 'registry' | 'finalize' | 'done' | 'error';
+  phase: 'extract' | 'shortcuts' | 'registry' | 'finalize' | 'done' | 'error' | 'cancelled';
   /** 0..100 */
   percent: number;
   message?: string;
@@ -25,6 +27,15 @@ export interface InstallOptions {
   shortcuts: { desktop: boolean; startMenu: boolean };
   config: RuntimeConfig;
   onProgress: (p: InstallProgress) => void;
+  /** Optional structured log; phases and errors are appended. */
+  logger?: InstallLogger;
+  /**
+   * Optional cancel signal. When aborted, the install bails at the
+   * next phase boundary and triggers the LIFO rollback stack so the
+   * user is never left with a partial install. The `phase` field of
+   * the final progress event is `'cancelled'`.
+   */
+  signal?: AbortSignal;
 }
 
 export interface InstallResult {
@@ -32,6 +43,14 @@ export interface InstallResult {
   installPath: string;
   exePath: string;
   error?: string;
+  /** True if the user aborted via cancelInstall (vs success/error). */
+  cancelled?: boolean;
+  /**
+   * If a postInstall hook exited non-zero, the install is still
+   * considered successful but this field carries the diagnostic for
+   * the UI to surface to the user.
+   */
+  postInstallWarning?: { exitCode: number | null; stderr?: string; error?: string };
 }
 
 // ---------------------------------------------------------------------------
@@ -53,7 +72,15 @@ const W_FINALIZE  = 16;   // 82  → 98  (uninstall script + verification)
  *  5. Done                                                         (100 %)
  */
 export async function runInstall(opts: InstallOptions): Promise<InstallResult> {
-  const { installPath, shortcuts, config, onProgress } = opts;
+  const { installPath, shortcuts, config, onProgress, logger, signal } = opts;
+  /** Throw a tagged error at phase boundaries when the user cancels. */
+  const checkCancelled = () => {
+    if (signal?.aborted) {
+      const e = new Error('install cancelled by user');
+      (e as Error & { isCancellation?: true }).isCancellation = true;
+      throw e;
+    }
+  };
 
   const emit = (
     phase: InstallProgress['phase'],
@@ -78,7 +105,34 @@ export async function runInstall(opts: InstallOptions): Promise<InstallResult> {
   // refuse to nuke a pre-existing directory).
   const installPathPreExisted = fs.existsSync(installPath);
 
+  let postInstallWarning: InstallResult['postInstallWarning'];
+
   try {
+    // ---- Phase 0: preInstall hook (optional) ----------------------------
+    // We mkdir the install path *before* the hook so the hook script
+    // can use it as cwd. If the hook fails, rollback wipes the dir.
+    if (!installPathPreExisted) {
+      await fs.promises.mkdir(installPath, { recursive: true });
+      // Pre-register the cleanup before any further work so a failing
+      // hook (or extract) leaves nothing behind.
+      rollback.push(async () => {
+        await fs.promises.rm(installPath, { recursive: true, force: true });
+      });
+    }
+
+    checkCancelled();
+
+    if (resolveHookPath('preInstall', config)) {
+      emit('extract', 0, 0, W_EXTRACT, 'Pre-Install Hook…');
+      const r = await runHook({ phase: 'preInstall', installPath, config, logger });
+      if (r.ran && r.exitCode !== 0) {
+        const detail = r.stderr || r.error || `exit code ${r.exitCode}`;
+        throw new Error(`preInstall hook failed: ${detail}`);
+      }
+    }
+
+    checkCancelled();
+
     // ---- Phase 1: Extract -----------------------------------------------
     const payloadSrc = path.join(
       process.resourcesPath ?? path.resolve(__dirname, '../../resources'),
@@ -93,14 +147,17 @@ export async function runInstall(opts: InstallOptions): Promise<InstallResult> {
       const mb  = (bytesDone / 1024 / 1024).toFixed(1);
       const mbT = (bytesTotal / 1024 / 1024).toFixed(1);
       emit('extract', pct, 0, W_EXTRACT, `Kopiere Dateien… ${done}/${total} (${mb} / ${mbT} MB)`);
+      // Cancel-check inside the copy loop so a user click during
+      // extraction doesn't have to wait for the whole payload.
+      checkCancelled();
     });
-    rollback.push(async () => {
-      if (!installPathPreExisted) {
-        await fs.promises.rm(installPath, { recursive: true, force: true });
-      }
-    });
+    // Note: install-dir cleanup rollback was registered before the
+    // preInstall hook so a hook failure also wipes the (empty) dir.
 
+    logger?.info('extract complete', { installPath });
     emit('extract', 100, 0, W_EXTRACT, 'Dateien kopiert');
+
+    checkCancelled();
 
     // ---- Phase 2: Shortcuts ----------------------------------------------
     emit('shortcuts', 0, W_EXTRACT, W_SHORTCUTS, 'Erstelle Verknüpfungen…');
@@ -136,10 +193,20 @@ export async function runInstall(opts: InstallOptions): Promise<InstallResult> {
       });
       emit('shortcuts', 100, W_EXTRACT, W_SHORTCUTS, 'Startmenü-Verknüpfung erstellt');
     }
+    logger?.info('shortcuts complete', { desktop: shortcuts.desktop, startMenu: shortcuts.startMenu });
     emit('shortcuts', 100, W_EXTRACT, W_SHORTCUTS, 'Verknüpfungen erstellt');
+
+    checkCancelled();
 
     // ---- Phase 3: Registry -----------------------------------------------
     emit('registry', 0, W_EXTRACT + W_SHORTCUTS, W_REGISTRY, 'Registriere in Windows…');
+
+    // installMode controls which hive we touch:
+    //   per-user    → HKCU (no admin), shows in this user's Add/Remove
+    //   per-machine → HKLM (admin required), system-wide entry
+    // Caller (build.ts → executionLevel manifest, or UI gate) is
+    // responsible for ensuring the process is elevated when per-machine.
+    const hive = config.pages.options.installMode === 'per-machine' ? 'HKLM' : 'HKCU';
 
     const uninstallScript = path.join(installPath, 'uninstall.ps1');
     const uninstallString = `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${uninstallScript}"`;
@@ -158,14 +225,16 @@ export async function runInstall(opts: InstallOptions): Promise<InstallResult> {
       quietUninstallString: quietUninstall,
       displayIcon:          exePath,
       estimatedSizeKb:      estimatedKb,
+      hive,
     });
-    rollback.push(() => removeUninstallEntry(config.app.id));
+    rollback.push(() => removeUninstallEntry(config.app.id, hive));
 
     if (config.pages.options.launchOnStartup) {
-      await registerRunOnStartup(config.app.id, exePath);
-      rollback.push(() => removeRunOnStartup(config.app.id));
+      await registerRunOnStartup(config.app.id, exePath, hive);
+      rollback.push(() => removeRunOnStartup(config.app.id, hive));
     }
 
+    logger?.info('registry complete', { appId: config.app.id, autostart: config.pages.options.launchOnStartup });
     emit('registry', 100, W_EXTRACT + W_SHORTCUTS, W_REGISTRY, 'In Windows registriert');
 
     // ---- Phase 4: Finalize (uninstall script + verification) -------------
@@ -180,6 +249,7 @@ export async function runInstall(opts: InstallOptions): Promise<InstallResult> {
       startMenuShortcut: shortcuts.startMenu,
       publisher: config.app.publisher,
       launchOnStartup: config.pages.options.launchOnStartup,
+      hive,
     });
 
     emit('finalize', 60, W_EXTRACT + W_SHORTCUTS + W_REGISTRY, W_FINALIZE, 'Überprüfe Installation…');
@@ -188,130 +258,47 @@ export async function runInstall(opts: InstallOptions): Promise<InstallResult> {
       throw new Error(`Executable nicht gefunden nach Installation: ${exePath}`);
     }
 
+    // ---- Phase 4b: postInstall hook (optional) --------------------------
+    // postInstall failures are NOT fatal — the user already has a
+    // working app. We surface the warning via InstallResult so the UI
+    // can show a non-blocking notice on the Finish page.
+    if (resolveHookPath('postInstall', config)) {
+      emit('finalize', 80, W_EXTRACT + W_SHORTCUTS + W_REGISTRY, W_FINALIZE, 'Post-Install Hook…');
+      const r = await runHook({ phase: 'postInstall', installPath, config, logger });
+      if (r.ran && r.exitCode !== 0) {
+        postInstallWarning = {
+          exitCode: r.exitCode,
+          stderr: r.stderr,
+          error: r.error,
+        };
+        logger?.warn('postInstall hook returned non-zero — install considered successful', postInstallWarning);
+      }
+    }
+
     emit('finalize', 100, W_EXTRACT + W_SHORTCUTS + W_REGISTRY, W_FINALIZE, 'Installation abgeschlossen');
 
     // ---- Done ------------------------------------------------------------
     onProgress({ phase: 'done', percent: 100 });
-    return { success: true, installPath, exePath };
+    return { success: true, installPath, exePath, postInstallWarning };
 
   } catch (e) {
-    const err = (e as Error).message ?? String(e);
+    const err = e as Error & { isCancellation?: true };
+    const cancelled = err.isCancellation === true;
+    const msg = err.message ?? String(e);
     // Best-effort rollback. We swallow individual cleanup failures so
     // a single broken step doesn't abort the rest of the unwind.
     while (rollback.length > 0) {
       const fn = rollback.pop()!;
       try { await fn(); } catch { /* ignore */ }
     }
-    onProgress({ phase: 'error', percent: 0, error: err });
-    return { success: false, installPath, exePath: '', error: err };
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Uninstall script
-// ---------------------------------------------------------------------------
-
-interface UninstallScriptOpts {
-  scriptPath: string;
-  installPath: string;
-  appId: string;
-  appName: string;
-  desktopShortcut: boolean;
-  startMenuShortcut: boolean;
-  publisher: string;
-  /** Whether the app registered itself in HKCU…\Run on install. */
-  launchOnStartup: boolean;
-}
-
-async function writeUninstallScript(o: UninstallScriptOpts): Promise<void> {
-  // Embed all consumer-controlled strings as PowerShell single-quoted
-  // literals. Single quotes within the value are doubled (PS escape),
-  // and `$`/backticks are treated as plain text — preventing variable
-  // expansion or command substitution from a malicious app name.
-  const q = (s: string) => `'${psSingleQuote(s)}'`;
-
-  const appNameLit   = q(o.appName);
-  const installDirLit = q(o.installPath);
-  const appIdLit     = q(o.appId);
-  const publisherLit = o.publisher ? q(o.publisher) : null;
-
-  const lines: string[] = [
-    `# Uninstaller for ${o.appName.replace(/[\r\n]/g, ' ')}`,
-    `# Auto-generated by painda-wizard — do not edit manually.`,
-    `param([switch]$Silent)`,
-    `Add-Type -AssemblyName System.Windows.Forms`,
-    ``,
-    `$appName   = ${appNameLit}`,
-    `$installDir = ${installDirLit}`,
-    `$regKey    = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\' + ${appIdLit}`,
-    ``,
-    `if (-not $Silent) {`,
-    `  $ans = [System.Windows.Forms.MessageBox]::Show(`,
-    `    "Möchten Sie $appName wirklich deinstallieren?",`,
-    `    'Deinstallation',`,
-    `    [System.Windows.Forms.MessageBoxButtons]::YesNo,`,
-    `    [System.Windows.Forms.MessageBoxIcon]::Question`,
-    `  )`,
-    `  if ($ans -ne [System.Windows.Forms.DialogResult]::Yes) { exit 0 }`,
-    `}`,
-    ``,
-    `# Remove shortcuts`,
-  ];
-
-  if (o.desktopShortcut) {
-    lines.push(
-      `$desktop = [Environment]::GetFolderPath('Desktop')`,
-      `$lnk = Join-Path $desktop ($appName + '.lnk')`,
-      `if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force }`,
-    );
-  }
-  if (o.startMenuShortcut) {
-    // If publisher is set, the shortcut was placed in a sub-folder; remove that folder.
-    // Otherwise remove just the individual .lnk file.
-    if (publisherLit && o.publisher !== 'Unknown Publisher') {
-      lines.push(
-        `$sm = Join-Path $env:APPDATA ('Microsoft\\Windows\\Start Menu\\Programs\\' + ${publisherLit})`,
-        `if (Test-Path -LiteralPath $sm) { Remove-Item -LiteralPath $sm -Recurse -Force }`,
-      );
-    } else {
-      lines.push(
-        `$sm = Join-Path $env:APPDATA ('Microsoft\\Windows\\Start Menu\\Programs\\' + $appName + '.lnk')`,
-        `if (Test-Path -LiteralPath $sm) { Remove-Item -LiteralPath $sm -Force }`,
-      );
+    if (cancelled) {
+      logger?.info('install cancelled — rollback complete');
+      onProgress({ phase: 'cancelled', percent: 0, message: 'Installation abgebrochen' });
+      return { success: false, installPath, exePath: '', error: msg, cancelled: true };
     }
+    onProgress({ phase: 'error', percent: 0, error: msg });
+    return { success: false, installPath, exePath: '', error: msg };
   }
-
-  if (o.launchOnStartup) {
-    lines.push(
-      ``,
-      `# Remove auto-start (HKCU Run)`,
-      `$runKey = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'`,
-      `Remove-ItemProperty -Path $runKey -Name ${appIdLit} -ErrorAction SilentlyContinue`,
-    );
-  }
-
-  lines.push(
-    ``,
-    `# Remove registry entry`,
-    `if (Test-Path -LiteralPath $regKey) { Remove-Item -LiteralPath $regKey -Recurse -Force }`,
-    ``,
-    `# Remove install directory (schedule via cmd /c start so this script isn't locked)`,
-    `Start-Process cmd.exe -ArgumentList ('/c timeout /t 2 /nobreak >nul & rd /s /q "' + $installDir + '"') -WindowStyle Hidden`,
-    ``,
-    `if (-not $Silent) {`,
-    `  [System.Windows.Forms.MessageBox]::Show(`,
-    `    "$appName wurde erfolgreich deinstalliert.",`,
-    `    'Deinstallation abgeschlossen',`,
-    `    [System.Windows.Forms.MessageBoxButtons]::OK,`,
-    `    [System.Windows.Forms.MessageBoxIcon]::Information`,
-    `  ) | Out-Null`,
-    `}`,
-  );
-
-  await fs.promises.writeFile(o.scriptPath, lines.join('\r\n'), 'utf-8');
-  // Write hash sidecar so the wizard can verify the script hasn't been
-  // tampered with before invoking it during uninstall.
-  await fs.promises.writeFile(o.scriptPath + '.sha256', sha256OfFile(o.scriptPath), 'utf-8');
 }
 
 // ---------------------------------------------------------------------------

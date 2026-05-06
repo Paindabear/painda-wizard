@@ -36,21 +36,31 @@ export function PrivacyPage({ onBack, onNext }: Props) {
       />
 
       <motion.div
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
-        className="relative flex-1 min-h-0 rounded-xl border border-white/10 bg-white/[0.02] overflow-hidden"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.06, duration: 0.3 }}
+        className="relative flex-1 min-h-0 rounded-md overflow-hidden"
+        style={{
+          backgroundColor: 'rgba(255,255,255,0.015)',
+          border: '1px solid rgba(255,255,255,0.06)',
+        }}
       >
         <div
           ref={scrollRef}
-          className="painda-scroll absolute inset-0 overflow-y-auto p-5 text-[12.5px] leading-relaxed text-white/75 whitespace-pre-wrap font-mono"
+          className="painda-scroll absolute inset-0 overflow-y-auto p-5 text-[12px] leading-relaxed text-white/70 whitespace-pre-wrap font-mono"
         >
           {loadError ? (
-            <span className="text-red-400/80">{loadError}</span>
-          ) : (text || 'Loading…')}
+            <span className="text-red-300/85">{loadError}</span>
+          ) : (text || 'Lädt…')}
         </div>
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-neutral-950/80 to-transparent" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-neutral-950/80 to-transparent" />
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 h-5"
+          style={{ background: 'linear-gradient(180deg, #0a0a0c 0%, transparent 100%)' }}
+        />
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-5"
+          style={{ background: 'linear-gradient(0deg, #0a0a0c 0%, transparent 100%)' }}
+        />
       </motion.div>
 
       <Footer onBack={onBack} onNext={onNext} canProceed nextLabel="Verstanden" />

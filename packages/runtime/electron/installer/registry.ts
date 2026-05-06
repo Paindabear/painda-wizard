@@ -3,14 +3,19 @@ import { promisify } from 'util';
 
 const exec = promisify(execFile);
 
-const UNINSTALL_KEY_PREFIX = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall';
-
 /**
- * Register the application in Add/Remove Programs (HKCU, no admin needed).
- *
- * This is the same shape NSIS / WiX / electron-builder write — Windows
- * picks up the entry automatically and shows it in Settings → Apps.
+ * Registry hive selector. `HKCU` = current user only (no admin required,
+ * default for per-user installs). `HKLM` = local machine, visible to
+ * every user, requires admin privileges (`installMode: per-machine`).
  */
+export type Hive = 'HKCU' | 'HKLM';
+
+const uninstallKey = (hive: Hive, appId: string): string =>
+  `${hive}\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${appId}`;
+
+const runKey = (hive: Hive): string =>
+  `${hive}\\Software\\Microsoft\\Windows\\CurrentVersion\\Run`;
+
 export interface UninstallEntry {
   /** Subkey name. Use the reverse-DNS app id, e.g. com.devk.management. */
   appId: string;
@@ -28,10 +33,23 @@ export interface UninstallEntry {
   estimatedSizeKb?: number;
   /** URL shown as "Help link" in Settings. */
   publisherUrl?: string;
+  /**
+   * Where to write the entry. Default is `HKCU` (no admin needed).
+   * Use `HKLM` for per-machine installs — caller must already be
+   * elevated, otherwise reg.exe rejects the write.
+   */
+  hive?: Hive;
 }
 
+/**
+ * Register the application in Add/Remove Programs.
+ *
+ * This is the same shape NSIS / WiX / electron-builder write — Windows
+ * picks up the entry automatically and shows it in Settings → Apps.
+ */
 export async function registerUninstallEntry(entry: UninstallEntry): Promise<void> {
-  const key = `${UNINSTALL_KEY_PREFIX}\\${entry.appId}`;
+  const hive = entry.hive ?? 'HKCU';
+  const key = uninstallKey(hive, entry.appId);
 
   const adds: Array<[string, 'REG_SZ' | 'REG_DWORD', string]> = [
     ['DisplayName', 'REG_SZ', entry.displayName],
@@ -52,8 +70,8 @@ export async function registerUninstallEntry(entry: UninstallEntry): Promise<voi
   }
 }
 
-export async function removeUninstallEntry(appId: string): Promise<void> {
-  const key = `${UNINSTALL_KEY_PREFIX}\\${appId}`;
+export async function removeUninstallEntry(appId: string, hive: Hive = 'HKCU'): Promise<void> {
+  const key = uninstallKey(hive, appId);
   try {
     await exec('reg.exe', ['delete', key, '/f'], { windowsHide: true });
   } catch {
@@ -62,21 +80,29 @@ export async function removeUninstallEntry(appId: string): Promise<void> {
 }
 
 /**
- * Read DisplayVersion from the HKCU Uninstall entry that we wrote on
- * install. Returns `null` if the key is missing (= not installed) or
- * the value couldn't be parsed.
+ * Read DisplayVersion from the Uninstall entry that we wrote on install.
+ * Searches HKCU first, then HKLM, so a per-machine install on top of an
+ * old per-user install (or vice-versa) is detected either way.
+ *
+ * Returns `null` if the key is missing in both hives (= not installed)
+ * or the value couldn't be parsed.
  */
 export async function getInstalledVersion(appId: string): Promise<string | null> {
-  const key = `${UNINSTALL_KEY_PREFIX}\\${appId}`;
+  for (const hive of ['HKCU', 'HKLM'] as const) {
+    const v = await readVersionFromHive(hive, appId);
+    if (v) return v;
+  }
+  return null;
+}
+
+async function readVersionFromHive(hive: Hive, appId: string): Promise<string | null> {
+  const key = uninstallKey(hive, appId);
   try {
     const { stdout } = await exec(
       'reg.exe',
       ['query', key, '/v', 'DisplayVersion'],
       { windowsHide: true },
     );
-    // Output looks like:
-    //   HKEY_CURRENT_USER\Software\…\appId
-    //       DisplayVersion    REG_SZ    1.2.3
     const match = stdout.match(/DisplayVersion\s+REG_SZ\s+(.+?)\s*$/m);
     return match?.[1]?.trim() ?? null;
   } catch {
@@ -84,24 +110,53 @@ export async function getInstalledVersion(appId: string): Promise<string | null>
   }
 }
 
-const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+/**
+ * Read the install location stored at install time. Used by the update
+ * flow as a fallback when `--install-path` is not provided on the
+ * command line — electron-updater hooks should always pass it, but
+ * not every consumer integration does.
+ *
+ * Searches HKCU, then HKLM. Returns null if neither hive has the key.
+ */
+export async function getInstalledLocation(appId: string): Promise<string | null> {
+  for (const hive of ['HKCU', 'HKLM'] as const) {
+    const key = uninstallKey(hive, appId);
+    try {
+      const { stdout } = await exec(
+        'reg.exe',
+        ['query', key, '/v', 'InstallLocation'],
+        { windowsHide: true },
+      );
+      const match = stdout.match(/InstallLocation\s+REG_SZ\s+(.+?)\s*$/m);
+      const v = match?.[1]?.trim();
+      if (v) return v;
+    } catch {
+      /* try next hive */
+    }
+  }
+  return null;
+}
 
 /**
- * Register the app to launch when the current user signs in. The
- * value data is the full path to the exe, double-quoted so paths with
+ * Register the app to launch on user sign-in (HKCU) or system boot
+ * (HKLM, requires admin). The exe path is double-quoted so paths with
  * spaces survive Windows' command-line parsing.
  */
-export async function registerRunOnStartup(valueName: string, exePath: string): Promise<void> {
+export async function registerRunOnStartup(
+  valueName: string,
+  exePath: string,
+  hive: Hive = 'HKCU',
+): Promise<void> {
   await exec(
     'reg.exe',
-    ['add', RUN_KEY, '/v', valueName, '/t', 'REG_SZ', '/d', `"${exePath}"`, '/f'],
+    ['add', runKey(hive), '/v', valueName, '/t', 'REG_SZ', '/d', `"${exePath}"`, '/f'],
     { windowsHide: true },
   );
 }
 
-export async function removeRunOnStartup(valueName: string): Promise<void> {
+export async function removeRunOnStartup(valueName: string, hive: Hive = 'HKCU'): Promise<void> {
   try {
-    await exec('reg.exe', ['delete', RUN_KEY, '/v', valueName, '/f'], { windowsHide: true });
+    await exec('reg.exe', ['delete', runKey(hive), '/v', valueName, '/f'], { windowsHide: true });
   } catch {
     // Value may not exist — ignore
   }

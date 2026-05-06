@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
+import { X } from 'lucide-react';
 import type { InstallProgressEvent, InstallResult, RuntimeConfig } from '../types';
 import type { InstallOpts } from '../App';
+import { Button } from '../components/Button';
 
 interface Props {
   config: RuntimeConfig;
@@ -13,6 +15,8 @@ interface Props {
   /** Called with the install result so App can hand it to Finish. */
   onResult: (result: InstallResult) => void;
   onDone: () => void;
+  /** Called when the user successfully cancels — App routes back to Welcome. */
+  onCancelled?: () => void;
 }
 
 const PHASE_LABEL: Record<InstallProgressEvent['phase'], string> = {
@@ -22,6 +26,7 @@ const PHASE_LABEL: Record<InstallProgressEvent['phase'], string> = {
   finalize: 'Letzte Schritte',
   done: 'Fertig',
   error: 'Fehler',
+  cancelled: 'Abgebrochen',
 };
 
 export function ProgressPage({
@@ -30,9 +35,12 @@ export function ProgressPage({
   installOpts,
   onResult,
   onDone,
+  onCancelled,
 }: Props) {
   const [progress, setProgress] = useState<InstallProgressEvent>({ phase: 'extract', percent: 0 });
   const [error, setError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const startedRef = useRef(false);
 
   // Smooth animated number for the percent display
@@ -71,13 +79,37 @@ export function ProgressPage({
       if (res.success) {
         onResult(res);
         setTimeout(onDone, 700);
+      } else if (res.cancelled) {
+        // Rollback complete — let App route us back to Welcome.
+        onCancelled?.();
       } else {
         setError(res.error || 'Unknown error');
       }
     });
 
     return off;
-  }, [config, onDone, installPathProp, installOpts, onResult]);
+  }, [config, onDone, installPathProp, installOpts, onResult, onCancelled]);
+
+  /** UI cancel button → ask main process to abort the install. */
+  async function handleCancel() {
+    setCancelling(true);
+    setConfirmCancel(false);
+    try {
+      await window.paindaAPI.cancelInstall();
+      // Don't navigate away ourselves — onCancelled fires once rollback finishes.
+    } catch {
+      setCancelling(false);
+    }
+  }
+
+  // Cancel is only meaningful while the install is still running.
+  // Hide it once we transition to done/error/cancelled.
+  const canCancel =
+    !error &&
+    progress.phase !== 'done' &&
+    progress.phase !== 'error' &&
+    progress.phase !== 'cancelled' &&
+    !cancelling;
 
   const r = 96;
   const c = 2 * Math.PI * r;
@@ -89,57 +121,69 @@ export function ProgressPage({
         <ErrorView error={error} />
       ) : (
         <>
-          {/* Animated progress ring */}
+          {/* Progress ring — single thin stroke. No glow, no idle motion. */}
           <div className="relative">
-            <motion.div
-              className="absolute inset-0 rounded-full blur-3xl"
-              style={{ background: 'var(--color-brand)' }}
-              animate={{ opacity: [0.25, 0.55, 0.25], scale: [0.9, 1.1, 0.9] }}
-              transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut' }}
-            />
-            <svg className="relative -rotate-90" width="240" height="240" viewBox="-120 -120 240 240">
-              <circle r={r} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="6" />
+            <svg className="relative -rotate-90" width="208" height="208" viewBox="-104 -104 208 208">
+              <circle r={r} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="3" />
               <motion.circle
                 r={r}
                 fill="none"
                 stroke="var(--color-brand)"
-                strokeWidth="6"
-                strokeLinecap="round"
+                strokeWidth="3"
+                strokeLinecap="butt"
                 strokeDasharray={c}
                 style={{ strokeDashoffset: dash }}
               />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <motion.div className="text-5xl font-semibold tabular-nums tracking-tight">
+              <div className="text-[44px] font-medium tabular-nums tracking-tighter leading-none">
                 {displayText}
-                <span className="text-2xl text-white/40">%</span>
-              </motion.div>
-              <div className="mt-1 text-[11px] uppercase tracking-wider text-white/40">
-                installiert
+                <span className="text-[20px] text-white/30 ml-px">%</span>
               </div>
             </div>
           </div>
 
-          {/* Phase label */}
+          {/* Phase label — quiet, no animation chrome */}
           <motion.div
             key={progress.phase}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mt-8 text-[13px] text-white/70"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.2 }}
+            className="mt-7 text-[12px] text-white/55 tracking-tight max-w-[420px] text-center"
           >
             {progress.message || PHASE_LABEL[progress.phase]}
           </motion.div>
 
-          {/* Particle dots */}
-          <div className="mt-3 flex gap-1.5">
-            {[0, 1, 2].map(i => (
-              <motion.span
-                key={i}
-                className="size-1.5 rounded-full bg-white/40"
-                animate={{ opacity: [0.2, 1, 0.2], scale: [0.8, 1.2, 0.8] }}
-                transition={{ duration: 1.4, repeat: Infinity, delay: i * 0.18 }}
-              />
-            ))}
+          {/* Cancel control */}
+          <div className="mt-6 h-8 flex items-center">
+            {canCancel && !confirmCancel && (
+              <button
+                onClick={() => setConfirmCancel(true)}
+                className="text-[11px] text-white/35 hover:text-white/75 transition-colors flex items-center gap-1.5 tracking-tight"
+              >
+                <X size={11} />
+                Abbrechen
+              </button>
+            )}
+            {confirmCancel && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.15 }}
+                className="flex items-center gap-2"
+              >
+                <span className="text-[11.5px] text-white/65">Wirklich abbrechen?</span>
+                <Button onClick={handleCancel} variant="danger" size="sm">
+                  Ja, abbrechen
+                </Button>
+                <Button onClick={() => setConfirmCancel(false)} variant="ghost" size="sm">
+                  Weiter
+                </Button>
+              </motion.div>
+            )}
+            {cancelling && (
+              <span className="text-[11.5px] text-white/45">Rollback läuft…</span>
+            )}
           </div>
         </>
       )}

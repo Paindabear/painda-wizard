@@ -11,9 +11,19 @@ html, body, #root {
 }
 
 body {
-  font-family: var(--painda-font, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, system-ui, sans-serif);
+  /* Restrained system stack — Inter / SF on macOS, Segoe UI on Windows.
+     The previous `font-feature-settings` push for ligatures was kicking
+     out kerning on small caps; removed in the 2026 design pass. */
+  font-family: var(
+    --painda-font,
+    'Inter Display', 'Inter', -apple-system, BlinkMacSystemFont,
+    'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif
+  );
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   -webkit-font-smoothing: antialiased;
-  background: #0a0a0a;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: geometricPrecision;
+  background: #0a0a0c;
   color: #fafafa;
   overflow: hidden;
   user-select: none;
@@ -23,43 +33,28 @@ body {
   background-color: var(--color-brand-glow);
 }
 
-/* Custom scrollbar for the license page */
+/* Scrollbar — hairline, only visible on hover. */
 .painda-scroll::-webkit-scrollbar {
-  width: 8px;
+  width: 6px;
 }
 .painda-scroll::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.03);
-  border-radius: 4px;
+  background: transparent;
 }
 .painda-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 999px;
+}
+.painda-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
 }
 .painda-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.22);
 }
 
-/* Drag region for the frameless window */
+/* Drag region for the frameless window. */
 .drag {
   -webkit-app-region: drag;
 }
 .no-drag {
   -webkit-app-region: no-drag;
-}
-
-/* Glow effect used on primary CTA */
-@keyframes painda-pulse-glow {
-  0%, 100% {
-    box-shadow: 0 0 0 0 var(--color-brand-glow), 0 8px 24px -8px var(--color-brand-glow);
-  }
-  50% {
-    box-shadow: 0 0 0 6px transparent, 0 12px 32px -8px var(--color-brand-glow);
-  }
-}
-
-/* Animated mesh background */
-@keyframes painda-mesh-shift {
-  0%, 100% { transform: translate(0%, 0%) scale(1); }
-  33%      { transform: translate(8%, -6%) scale(1.1); }
-  66%      { transform: translate(-6%, 8%) scale(0.95); }
 }

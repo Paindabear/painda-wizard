@@ -26,8 +26,11 @@ contextBridge.exposeInMainWorld('paindaAPI', {
   checkInstalled: (installPath: string) => ipcRenderer.invoke('painda:check-installed', installPath),
   uninstall: (installPath: string) => ipcRenderer.invoke('painda:uninstall', installPath),
   cancel: () => ipcRenderer.invoke('painda:cancel'),
+  cancelInstall: () => ipcRenderer.invoke('painda:cancel-install'),
   minimize: () => ipcRenderer.invoke('painda:minimize'),
   close: () => ipcRenderer.invoke('painda:close'),
+  checkAppRunning: () => ipcRenderer.invoke('painda:check-app-running'),
+  closeApp: (timeoutMs?: number) => ipcRenderer.invoke('painda:close-app', { timeoutMs }),
 
   onProgress: (cb: (p: InstallProgressEvent) => void) => {
     const handler = (_: IpcRendererEvent, p: InstallProgressEvent) => cb(p);

@@ -1,6 +1,6 @@
 {
   "name": "@painda/wizard-runtime",
-  "version": "0.1.1",
+  "version": "0.4.0",
   "private": true,
   "description": "Embedded Electron + React wizard app driven by painda.runtime-config.json",
   "type": "module",
@@ -13,7 +13,9 @@
     "build:copy-to-wizard": "npm run build && node scripts/copy-to-wizard.mjs",
     "dev": "concurrently -k \"vite\" \"npm:dev:electron\"",
     "dev:electron": "tsc -p tsconfig.electron.json -w & wait-on tcp:5174 && cross-env PAINDA_DEV=1 electron .",
-    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.electron.json"
+    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.electron.json",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "framer-motion": "^11.15.0",
@@ -33,6 +35,7 @@
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.0",
+    "vitest": "^2.1.8",
     "wait-on": "^8.0.1"
   }
 }

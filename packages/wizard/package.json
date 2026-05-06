@@ -1,6 +1,6 @@
 {
   "name": "@painda/wizard",
-  "version": "0.1.1",
+  "version": "0.4.0",
   "description": "Modular Electron installer wizard — drop-in replacement for NSIS with a modern animated UI.",
   "type": "module",
   "main": "./dist/index.js",

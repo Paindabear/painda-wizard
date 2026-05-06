@@ -24,6 +24,7 @@ export interface RuntimeConfig {
       enabled: boolean;
       allowChangeInstallPath: boolean;
       defaultPath: string;
+      installMode: 'per-user' | 'per-machine';
       desktopShortcut: boolean;
       startMenuShortcut: boolean;
       launchOnStartup: boolean;
@@ -41,7 +42,7 @@ export interface RuntimeConfig {
 // can't share a tsconfig with electron/, so this is kept in sync by
 // hand). If you add a phase, update both.
 export interface InstallProgressEvent {
-  phase: 'extract' | 'shortcuts' | 'registry' | 'finalize' | 'done' | 'error';
+  phase: 'extract' | 'shortcuts' | 'registry' | 'finalize' | 'done' | 'error' | 'cancelled';
   percent: number;
   message?: string;
   error?: string;
@@ -52,9 +53,28 @@ export interface InstallResult {
   installPath: string;
   exePath: string;
   error?: string;
+  /** True when the user aborted via cancelInstall (vs success/error). */
+  cancelled?: boolean;
+  /**
+   * If a postInstall hook returned a non-zero exit code the install
+   * is still considered successful but a non-blocking warning is
+   * surfaced via this field for the Finish page.
+   */
+  postInstallWarning?: { exitCode: number | null; stderr?: string; error?: string };
 }
 
-export type Step = 'welcome' | 'license' | 'privacy' | 'options' | 'maintenance' | 'progress' | 'update' | 'finish';
+export interface RunningCheck {
+  running: boolean;
+  pids: number[];
+}
+
+export interface KillResult {
+  killed: boolean;
+  method: 'graceful' | 'force' | 'noop' | 'timeout';
+  remainingPids: number[];
+}
+
+export type Step = 'welcome' | 'license' | 'privacy' | 'options' | 'maintenance' | 'progress' | 'update' | 'finish' | 'app-running';
 
 declare global {
   interface Window {
@@ -75,8 +95,11 @@ declare global {
       launchApp: (exePath: string) => Promise<void>;
       openUrl: (url: string) => Promise<void>;
       cancel: () => Promise<void>;
+      cancelInstall: () => Promise<void>;
       minimize: () => Promise<void>;
       close: () => Promise<void>;
+      checkAppRunning: () => Promise<RunningCheck>;
+      closeApp: (timeoutMs?: number) => Promise<KillResult>;
       onProgress: (cb: (p: InstallProgressEvent) => void) => () => void;
     };
   }

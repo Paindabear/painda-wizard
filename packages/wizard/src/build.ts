@@ -60,6 +60,21 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
   const logoFile = config.branding.logo ? resolveRel(rootDir, config.branding.logo) : null;
   if (logoFile && !existsSync(logoFile)) throw new Error(`branding.logo not found: ${logoFile}`);
 
+  const preHookFile = config.hooks?.preInstall ? resolveRel(rootDir, config.hooks.preInstall) : null;
+  if (preHookFile && !existsSync(preHookFile)) {
+    throw new Error(`hooks.preInstall not found: ${preHookFile}`);
+  }
+  if (preHookFile && extname(preHookFile).toLowerCase() !== '.ps1') {
+    throw new Error(`hooks.preInstall must be a .ps1 script (got: ${preHookFile})`);
+  }
+  const postHookFile = config.hooks?.postInstall ? resolveRel(rootDir, config.hooks.postInstall) : null;
+  if (postHookFile && !existsSync(postHookFile)) {
+    throw new Error(`hooks.postInstall not found: ${postHookFile}`);
+  }
+  if (postHookFile && extname(postHookFile).toLowerCase() !== '.ps1') {
+    throw new Error(`hooks.postInstall must be a .ps1 script (got: ${postHookFile})`);
+  }
+
   log(kleur.green('✓') + ' inputs validated');
 
   // ---- 2. Resolve runtime ----
@@ -89,7 +104,25 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
   }
   if (licenseFile) cpSync(licenseFile, join(stageAssets, 'license' + extname(licenseFile)));
   if (privacyFile) cpSync(privacyFile, join(stageAssets, 'privacy' + extname(privacyFile)));
-  writeFileSync(join(stageDir, 'painda.runtime-config.json'), JSON.stringify(config, null, 2), 'utf-8');
+
+  // Stage hook scripts under resources/hooks/. We always use the
+  // canonical filenames `preInstall.ps1` / `postInstall.ps1` regardless
+  // of the source filename so the runtime can locate them without
+  // re-reading the config path.
+  const stageHooks = join(stageDir, 'hooks');
+  const stagedConfig: typeof config = JSON.parse(JSON.stringify(config));
+  if (preHookFile || postHookFile) {
+    mkdirSync(stageHooks, { recursive: true });
+    if (preHookFile) {
+      cpSync(preHookFile, join(stageHooks, 'preInstall.ps1'));
+      stagedConfig.hooks = { ...stagedConfig.hooks, preInstall: 'preInstall.ps1' };
+    }
+    if (postHookFile) {
+      cpSync(postHookFile, join(stageHooks, 'postInstall.ps1'));
+      stagedConfig.hooks = { ...stagedConfig.hooks, postInstall: 'postInstall.ps1' };
+    }
+  }
+  writeFileSync(join(stageDir, 'painda.runtime-config.json'), JSON.stringify(stagedConfig, null, 2), 'utf-8');
 
   log(`staged extra resources (payload ${kleur.dim(formatBytes(dirSize(stagePayload)))})`);
 
@@ -122,6 +155,7 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       { from: stagePayload, to: 'payload' },
       { from: stageAssets, to: 'assets' },
       { from: join(stageDir, 'painda.runtime-config.json'), to: 'painda.runtime-config.json' },
+      ...((preHookFile || postHookFile) ? [{ from: stageHooks, to: 'hooks' } as const] : []),
     ],
     asar: true,
     compression: 'normal',
@@ -129,6 +163,13 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       target: [{ target: 'portable', arch: [config.output.arch] }],
       ...(config.branding.icon && { icon: resolveRel(rootDir, config.branding.icon) }),
       artifactName: filename,
+      // Per-machine installs need admin to write HKLM and Program Files.
+      // The OS reads this from the EXE manifest and pops UAC on launch.
+      // Per-user installs run as the invoking user — no UAC prompt.
+      requestedExecutionLevel:
+        config.pages.options.installMode === 'per-machine'
+          ? 'requireAdministrator'
+          : 'asInvoker',
     },
     portable: { artifactName: filename },
     publish: null,
@@ -137,14 +178,49 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
     npmRebuild: false,
   };
 
-  // Code signing (opt-in) via env vars electron-builder honours
+  // Code signing (opt-in)
+  //
+  // electron-builder picks up the certificate via env vars (CSC_LINK +
+  // CSC_KEY_PASSWORD), but the timestamp server has to be set on the
+  // win config — there is no env-var equivalent. We set both
+  // `rfc3161TimeStampServer` (modern, RFC 3161, used by signtool /tr)
+  // and `timeStampServer` (legacy /t flag) so older signtool builds in
+  // CI runners still benefit. Without a timestamp the signature
+  // expires when the certificate does, so this matters for long-lived
+  // installers.
   if (config.signing?.certificateFile) {
     const certPath = resolveRel(rootDir, config.signing.certificateFile);
     if (existsSync(certPath)) {
       process.env.CSC_LINK = certPath;
       const passEnv = config.signing.certificatePasswordEnv;
-      if (passEnv && process.env[passEnv]) process.env.CSC_KEY_PASSWORD = process.env[passEnv];
+      const passVal = passEnv ? process.env[passEnv] : undefined;
+      if (passVal) {
+        process.env.CSC_KEY_PASSWORD = passVal;
+      } else if (passEnv) {
+        log(
+          kleur.yellow('⚠') +
+            ` env var ${kleur.bold(passEnv)} is empty — signing will fail or produce an unsigned artifact. ` +
+            `Set it before running painda build.`,
+        );
+      }
+
+      const timestampUrl = config.signing.timestampUrl;
+      // electron-builder 26+ moved the legacy `rfc3161TimeStampServer`
+      // and `timeStampServer` keys onto a nested `signtoolOptions`
+      // object on win. The `Configuration.win` type is Readonly, so we
+      // assign through a mutable view since we own the literal above.
+      (builderConfig as { win: NonNullable<Configuration['win']> }).win = {
+        ...builderConfig.win,
+        signtoolOptions: {
+          ...builderConfig.win?.signtoolOptions,
+          rfc3161TimeStampServer: timestampUrl,
+          timeStampServer: timestampUrl,
+          signingHashAlgorithms: ['sha256'],
+        },
+      };
+
       log(`code signing enabled (cert: ${kleur.dim(certPath)})`);
+      log(`timestamp server: ${kleur.dim(timestampUrl)}`);
     } else {
       log(kleur.yellow('⚠') + ` certificate not found at ${certPath}, skipping signing`);
     }

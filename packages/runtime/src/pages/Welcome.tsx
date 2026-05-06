@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '../components/Button';
 import type { RuntimeConfig } from '../types';
@@ -11,16 +11,17 @@ interface Props {
 
 const STAGGER = {
   hidden: {},
-  show: { transition: { staggerChildren: 0.08, delayChildren: 0.15 } },
+  show: { transition: { staggerChildren: 0.05, delayChildren: 0.1 } },
 };
 const ITEM = {
-  hidden: { opacity: 0, y: 14, filter: 'blur(6px)' },
-  show:   { opacity: 1, y: 0,  filter: 'blur(0px)', transition: { type: 'spring' as const, stiffness: 240, damping: 24 } },
+  hidden: { opacity: 0, y: 6 },
+  show:   { opacity: 1, y: 0, transition: { duration: 0.35, ease: [0.22, 1, 0.36, 1] as const } },
 };
 
 export function WelcomePage({ config, onNext }: Props) {
-  const welcomeText = config.pages.welcome.title || `Willkommen bei ${config.app.name}`;
-  const subtitle = config.pages.welcome.subtitle || `Diese Anwendung wird auf deinem Computer installiert.`;
+  const welcomeText = config.pages.welcome.title || `${config.app.name}`;
+  const subtitle = config.pages.welcome.subtitle ||
+    `Diese Anwendung wird auf deinem Computer installiert.`;
 
   const [logoSrc, setLogoSrc] = useState<string | null>(null);
   useEffect(() => {
@@ -35,28 +36,20 @@ export function WelcomePage({ config, onNext }: Props) {
         variants={STAGGER}
         initial="hidden"
         animate="show"
-        className="flex-1 flex flex-col items-center justify-center text-center px-8"
+        className="flex-1 flex flex-col justify-center px-2"
       >
-        {/* Logo */}
-        <motion.div variants={ITEM} className="relative mb-8">
-          <motion.div
-            className="absolute inset-0 rounded-3xl blur-2xl opacity-60"
-            style={{ background: 'var(--color-brand)' }}
-            animate={{ scale: [1, 1.2, 1], opacity: [0.4, 0.7, 0.4] }}
-            transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
-          />
+        {/* Logo — calm, square, no rotation entrance, no pulsing glow */}
+        <motion.div variants={ITEM} className="mb-8">
           {logoSrc ? (
-            <motion.img
+            <img
               src={logoSrc}
               alt=""
-              className="relative size-24 rounded-3xl shadow-2xl object-contain"
-              initial={{ rotate: -8, scale: 0.7 }}
-              animate={{ rotate: 0, scale: 1 }}
-              transition={{ type: 'spring', stiffness: 180, damping: 14, delay: 0.2 }}
+              className="size-12 rounded-md object-contain"
+              draggable={false}
             />
           ) : (
             <div
-              className="relative size-24 rounded-3xl shadow-2xl flex items-center justify-center text-white text-3xl font-bold"
+              className="size-12 rounded-md flex items-center justify-center text-white text-xl font-medium"
               style={{ backgroundColor: 'var(--color-brand)' }}
             >
               {config.app.name[0]}
@@ -64,42 +57,58 @@ export function WelcomePage({ config, onNext }: Props) {
           )}
         </motion.div>
 
-        <motion.h1 variants={ITEM} className="text-3xl font-semibold tracking-tight">
+        {/* Title */}
+        <motion.h1
+          variants={ITEM}
+          className="text-[28px] font-medium tracking-tight leading-tight"
+        >
           {welcomeText}
         </motion.h1>
 
-        <motion.p variants={ITEM} className="mt-3 text-sm text-white/60 max-w-md leading-relaxed">
+        {/* Subtitle */}
+        <motion.p
+          variants={ITEM}
+          className="mt-2 text-[13px] text-white/55 max-w-md leading-relaxed"
+        >
           {subtitle}
         </motion.p>
 
+        {/* Optional tagline — left rule + plain text, no pill, no sparkle */}
         {config.app.tagline && (
           <motion.div
             variants={ITEM}
-            className="mt-6 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] text-white/70"
+            className="mt-5 pl-3 text-[12px] text-white/50 leading-snug"
+            style={{ borderLeft: '1px solid rgba(255,255,255,0.12)' }}
           >
-            <Sparkles size={11} className="text-amber-300" />
             {config.app.tagline}
           </motion.div>
         )}
 
-        <motion.div variants={ITEM} className="mt-3 text-[11px] text-white/40 tracking-wide uppercase">
-          Version {config.app.version}
+        {/* Meta row — version + publisher, monospace numerals */}
+        <motion.div
+          variants={ITEM}
+          className="mt-8 flex items-center gap-3 text-[11px] text-white/35 tracking-wide"
+        >
+          <span className="tabular-nums">v{config.app.version}</span>
           {config.app.publisher && config.app.publisher !== 'Unknown Publisher' && (
-            <> · {config.app.publisher}</>
+            <>
+              <span className="text-white/15">·</span>
+              <span>{config.app.publisher}</span>
+            </>
           )}
         </motion.div>
       </motion.div>
 
       {/* Bottom navigation */}
       <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.7 }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.4, duration: 0.3 }}
         className="flex justify-end pt-4"
       >
-        <Button magnetic onClick={onNext}>
+        <Button onClick={onNext}>
           Loslegen
-          <ArrowRight size={14} />
+          <ArrowRight size={13} />
         </Button>
       </motion.div>
     </div>

@@ -77,6 +77,17 @@ const pagesSchema = z.object({
      *  Example: `${LOCALAPPDATA}/Programs/${appId}` (default).
      *  Tokens: ${LOCALAPPDATA}, ${PROGRAMFILES}, ${appId}, ${appName}. */
     defaultPath: z.string().default('${LOCALAPPDATA}/Programs/${appId}'),
+    /**
+     * Install scope:
+     *   - `'per-user'` (default) — installs to %LOCALAPPDATA%, registers
+     *     under HKCU. No admin rights needed; only this user sees the
+     *     app in Add/Remove Programs.
+     *   - `'per-machine'` — installs to %PROGRAMFILES%, registers under
+     *     HKLM. Requires UAC elevation; visible to all users on the
+     *     machine. The wizard EXE manifest is built with
+     *     requestedExecutionLevel=requireAdministrator.
+     */
+    installMode: z.enum(['per-user', 'per-machine']).default('per-user'),
     /** Pre-checked checkboxes on this page. */
     desktopShortcut: z.boolean().default(true),
     startMenuShortcut: z.boolean().default(true),
@@ -121,9 +132,29 @@ const signingSchema = z.object({
 }).optional();
 
 const hooksSchema = z.object({
-  /** JS file executed inside the installer before extracting the payload. */
+  /**
+   * Path to a PowerShell script (`*.ps1`), relative to the project root,
+   * executed BEFORE the payload is copied to the install dir.
+   *
+   * The script runs with:
+   *   - cwd = the install dir (already created at this point)
+   *   - env vars: `PAINDA_INSTALL_PATH`, `PAINDA_APP_ID`, `PAINDA_APP_VERSION`,
+   *     `PAINDA_APP_NAME`, `PAINDA_PHASE=preInstall`
+   * If the script exits with a non-zero code, installation is aborted
+   * and rolled back.
+   */
   preInstall: z.string().optional(),
-  /** JS file executed after extracting the payload, before shortcuts. */
+  /**
+   * Path to a PowerShell script (`*.ps1`), relative to the project root,
+   * executed AFTER the install verification step (i.e. exe present),
+   * before the wizard reports success.
+   *
+   * Same env vars as preInstall but with `PAINDA_PHASE=postInstall`.
+   * If the script exits non-zero, the install is still considered
+   * successful — a warning is logged and surfaced in the UI. Use the
+   * postInstall hook for tasks like installing VC++ redist, registering
+   * file associations, or first-run setup.
+   */
   postInstall: z.string().optional(),
 }).optional();
 

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { FolderOpen, Monitor, MousePointer2 } from 'lucide-react';
 import { Header, Footer } from './License';
 import { Button } from '../components/Button';
 import type { RuntimeConfig } from '../types';
@@ -13,6 +12,15 @@ interface Props {
    *  Maintenance (if already installed) or Progress next. */
   onNext: (opts: InstallOpts) => void;
 }
+
+const STAGGER = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.05, delayChildren: 0.06 } },
+};
+const ITEM = {
+  hidden: { opacity: 0, y: 6 },
+  show:   { opacity: 1, y: 0, transition: { duration: 0.3, ease: [0.22, 1, 0.36, 1] as const } },
+};
 
 export function OptionsPage({ config, onBack, onNext }: Props) {
   const [installPath, setInstallPath] = useState<string>('');
@@ -37,27 +45,31 @@ export function OptionsPage({ config, onBack, onNext }: Props) {
   };
 
   return (
-    <div className="flex-1 flex flex-col gap-4 min-h-0">
-      <Header title="Optionen" subtitle="Wo soll die App installiert werden?" />
+    <div className="flex-1 flex flex-col gap-5 min-h-0">
+      <Header title="Optionen" subtitle="Installationspfad und Verknüpfungen festlegen." />
 
-      <div className="flex-1 space-y-3 overflow-y-auto painda-scroll min-h-0">
+      <motion.div
+        variants={STAGGER}
+        initial="hidden"
+        animate="show"
+        className="flex-1 space-y-5 overflow-y-auto painda-scroll min-h-0"
+      >
         {/* Install path */}
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.05 }}
-          className="rounded-xl border border-white/10 bg-white/[0.02] p-4"
-        >
-          <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider text-white/50 mb-2">
-            <FolderOpen size={12} />
-            Installations-Verzeichnis
-          </div>
-          <div className="flex gap-2">
+        <motion.div variants={ITEM}>
+          <Label>Installations-Verzeichnis</Label>
+          <div className="mt-2 flex gap-2">
             <input
               value={installPath}
               onChange={(e) => setInstallPath(e.target.value)}
               readOnly={!config.pages.options.allowChangeInstallPath}
-              className="flex-1 bg-black/20 border border-white/10 rounded-md px-3 h-9 text-[12.5px] font-mono text-white/85 focus:outline-none focus:border-white/25"
+              spellCheck={false}
+              className="flex-1 rounded-md px-3 h-9 text-[12px] font-mono text-white/85 transition-colors focus:outline-none"
+              style={{
+                backgroundColor: 'rgba(255,255,255,0.02)',
+                border: '1px solid rgba(255,255,255,0.08)',
+              }}
+              onFocus={(e) => (e.currentTarget.style.borderColor = 'rgba(255,255,255,0.18)')}
+              onBlur={(e) => (e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)')}
             />
             {config.pages.options.allowChangeInstallPath && (
               <Button variant="outline" size="sm" onClick={choosePath}>
@@ -68,59 +80,70 @@ export function OptionsPage({ config, onBack, onNext }: Props) {
         </motion.div>
 
         {/* Shortcuts */}
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="rounded-xl border border-white/10 bg-white/[0.02] p-4"
-        >
-          <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider text-white/50 mb-3">
-            <MousePointer2 size={12} />
-            Verknüpfungen
-          </div>
-          <div className="space-y-2">
-            <Toggle
+        <motion.div variants={ITEM}>
+          <Label>Verknüpfungen</Label>
+          <div className="mt-2 divide-y" style={{ borderColor: 'rgba(255,255,255,0.05)' }}>
+            <ToggleRow
               checked={desktop}
               onChange={setDesktop}
-              icon={<Monitor size={13} />}
               label="Desktop-Verknüpfung erstellen"
             />
-            <Toggle
+            <ToggleRow
               checked={startMenu}
               onChange={setStartMenu}
-              icon={<MousePointer2 size={13} />}
               label="Startmenü-Eintrag erstellen"
             />
           </div>
         </motion.div>
-      </div>
+      </motion.div>
 
       <Footer onBack={onBack} onNext={handleNext} canProceed={!!installPath} nextLabel="Installieren" />
     </div>
   );
 }
 
-function Toggle({ checked, onChange, label, icon }: { checked: boolean; onChange: (v: boolean) => void; label: string; icon: React.ReactNode }) {
+function Label({ children }: { children: React.ReactNode }) {
   return (
-    <label className="flex items-center justify-between gap-3 px-2 py-2 rounded-md hover:bg-white/[0.02] cursor-pointer">
-      <div className="flex items-center gap-2 text-[13px] text-white/85">
-        <span className="text-white/40">{icon}</span>
-        {label}
-      </div>
+    <div className="text-[10.5px] uppercase tracking-[0.14em] text-white/35">
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Quiet checkbox row — square box, not a pill switch. Less noise per
+ * line so the install path stays the visual focus.
+ */
+function ToggleRow({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+}) {
+  return (
+    <label
+      className="flex items-center justify-between gap-3 py-2.5 cursor-pointer select-none group"
+    >
+      <span className="text-[12.5px] text-white/80 tracking-tight">{label}</span>
       <button
         type="button"
-        role="switch"
+        role="checkbox"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className="relative w-9 h-5 rounded-full transition-colors"
-        style={{ backgroundColor: checked ? 'var(--color-brand)' : 'rgba(255,255,255,0.12)' }}
+        className="relative size-4 rounded-sm transition-colors flex items-center justify-center shrink-0"
+        style={{
+          backgroundColor: checked ? 'var(--color-brand)' : 'transparent',
+          border: '1px solid ' + (checked ? 'transparent' : 'rgba(255,255,255,0.18)'),
+        }}
       >
-        <motion.span
-          layout
-          transition={{ type: 'spring', stiffness: 500, damping: 30 }}
-          className="absolute top-0.5 size-4 rounded-full bg-white shadow-md"
-          style={{ left: checked ? 'auto' : '2px', right: checked ? '2px' : 'auto' }}
-        />
+        {checked && (
+          <svg viewBox="0 0 16 16" className="size-3 text-white">
+            <path d="M3 8l3 3 7-7" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        )}
       </button>
     </label>
   );

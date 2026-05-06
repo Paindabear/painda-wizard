@@ -57,7 +57,12 @@ export function assertSafeInstallPath(p: unknown): string {
   // would break a quoted command line written into the registry.
   // Backtick is PowerShell's escape character; control chars (incl.
   // CR/LF/NUL) are rejected because NTFS forbids them anyway.
-  if (/["'`<>|?*;&\x00-\x1f]/.test(p)) {
+  //
+  // Note: single quote (`'`) is intentionally allowed — legitimate user
+  // profiles like `C:\Users\D'Andrea\…` exist. Every consumer of paths
+  // from this function MUST embed them as PS single-quoted literals via
+  // `psSingleQuote()`. shortcuts.ts and run.ts (uninstall script) do.
+  if (/["`<>|?*;&\x00-\x1f]/.test(p)) {
     throw new Error('install path contains invalid characters');
   }
   const resolved = path.resolve(p);
@@ -93,21 +98,67 @@ export function sha256OfFile(p: string): string {
 }
 
 /**
+ * Compare two prerelease identifiers per semver §11:
+ *   - all-numeric ids compare numerically
+ *   - alphanumeric ids compare lexicographically (ASCII)
+ *   - numeric ids always sort below alphanumeric ids
+ *   - a shorter set of fields sorts below a longer one when equal
+ *     (e.g. `alpha` < `alpha.1`)
+ */
+function comparePrerelease(a: string, b: string): -1 | 0 | 1 {
+  if (a === b) return 0;
+  const A = a.split('.');
+  const B = b.split('.');
+  const len = Math.max(A.length, B.length);
+  for (let i = 0; i < len; i++) {
+    const ap = A[i];
+    const bp = B[i];
+    if (ap === undefined) return -1;
+    if (bp === undefined) return 1;
+    const aNum = /^\d+$/.test(ap);
+    const bNum = /^\d+$/.test(bp);
+    if (aNum && bNum) {
+      const an = Number(ap);
+      const bn = Number(bp);
+      if (an < bn) return -1;
+      if (an > bn) return 1;
+    } else if (aNum && !bNum) {
+      return -1;                  // numeric < alphanumeric
+    } else if (!aNum && bNum) {
+      return 1;
+    } else {
+      if (ap < bp) return -1;
+      if (ap > bp) return 1;
+    }
+  }
+  return 0;
+}
+
+/**
  * Compare two semver-ish strings. Returns -1/0/1 for a<b, a==b, a>b.
- * Pulls just enough of semver to gate downgrades:
+ * Implements semver §11 (prerelease ordering):
  *   - numeric major.minor.patch compare
  *   - any version *without* a prerelease suffix sorts higher than
- *     one *with* the same main triple (per semver)
- *   - prerelease tags are compared lexicographically, which is good
- *     enough for "alpha < beta < rc" but won't get the rare numeric
- *     prerelease-id case right
+ *     one *with* the same main triple
+ *   - prerelease ids compared field-by-field with numeric-aware logic
+ *     (so `rc.10 > rc.9`, not lexicographic).
  *
  * Non-numeric main parts fall back to whole-string compare so the
  * function never throws on weird inputs from the wild.
  */
 export function compareSemver(a: string, b: string): -1 | 0 | 1 {
+  // Strip a leading `v` and any `+build` metadata (per semver, build
+  // metadata is ignored in precedence).
+  const clean = (v: string): string => {
+    const stripped = v.replace(/^v/i, '');
+    const plus = stripped.indexOf('+');
+    return plus < 0 ? stripped : stripped.slice(0, plus);
+  };
   const parse = (v: string) => {
-    const [main = '', pre = ''] = v.split('-', 2);
+    const c = clean(v);
+    const dash = c.indexOf('-');
+    const main = dash < 0 ? c : c.slice(0, dash);
+    const pre  = dash < 0 ? '' : c.slice(dash + 1);
     return { main: main.split('.').map((n) => Number(n)), pre };
   };
   const A = parse(a);
@@ -123,7 +174,7 @@ export function compareSemver(a: string, b: string): -1 | 0 | 1 {
     if (ai > bi) return 1;
   }
   if (A.pre === '' && B.pre === '') return 0;
-  if (A.pre === '') return 1;
+  if (A.pre === '') return 1;       // release > prerelease
   if (B.pre === '') return -1;
-  return A.pre < B.pre ? -1 : A.pre > B.pre ? 1 : 0;
+  return comparePrerelease(A.pre, B.pre);
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowLeft, ArrowRight, FileText } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { Button } from '../components/Button';
 import type { RuntimeConfig } from '../types';
 
@@ -53,56 +53,64 @@ export function LicensePage({ config, onBack, onNext }: Props) {
       />
 
       <motion.div
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
-        className="relative flex-1 min-h-0 rounded-xl border border-white/10 bg-white/[0.02] overflow-hidden"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.06, duration: 0.3 }}
+        className="relative flex-1 min-h-0 rounded-md overflow-hidden"
+        style={{
+          backgroundColor: 'rgba(255,255,255,0.015)',
+          border: '1px solid rgba(255,255,255,0.06)',
+        }}
       >
         <div
           ref={scrollRef}
           onScroll={onScroll}
-          className="painda-scroll absolute inset-0 overflow-y-auto p-5 text-[12.5px] leading-relaxed text-white/75 whitespace-pre-wrap font-mono"
+          className="painda-scroll absolute inset-0 overflow-y-auto p-5 text-[12px] leading-relaxed text-white/70 whitespace-pre-wrap font-mono"
         >
           {loadError ? (
-            <span className="text-red-400/80">{loadError}</span>
-          ) : (text || 'Loading…')}
+            <span className="text-red-300/85">{loadError}</span>
+          ) : (text || 'Lädt…')}
         </div>
-        {/* Fade out top + bottom */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-neutral-950/80 to-transparent" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-neutral-950/80 to-transparent" />
+        {/* Edge fades — quieter than before, no harsh black gradient */}
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 h-5"
+          style={{ background: 'linear-gradient(180deg, #0a0a0c 0%, transparent 100%)' }}
+        />
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-5"
+          style={{ background: 'linear-gradient(0deg, #0a0a0c 0%, transparent 100%)' }}
+        />
       </motion.div>
 
       <motion.label
         initial={{ opacity: 0 }}
-        animate={{ opacity: scrolledToBottom ? 1 : 0.4 }}
-        className="flex items-center gap-3 px-3 py-2.5 rounded-lg border border-white/10 bg-white/[0.02] cursor-pointer select-none"
+        animate={{ opacity: scrolledToBottom ? 1 : 0.45 }}
+        className="flex items-center gap-3 px-3 py-2.5 rounded-md cursor-pointer select-none"
+        style={{
+          backgroundColor: 'rgba(255,255,255,0.015)',
+          border: '1px solid rgba(255,255,255,0.06)',
+        }}
       >
         <input
           type="checkbox"
           disabled={!scrolledToBottom}
           checked={accepted}
           onChange={(e) => setAccepted(e.target.checked)}
-          className="sr-only peer"
+          className="sr-only"
         />
         <span
-          className="relative size-4 rounded border border-white/20 peer-checked:border-transparent transition-all flex items-center justify-center"
-          style={{ backgroundColor: accepted ? 'var(--color-brand)' : 'transparent' }}
+          className="relative size-4 rounded-sm transition-colors flex items-center justify-center shrink-0"
+          style={{
+            backgroundColor: accepted ? 'var(--color-brand)' : 'transparent',
+            border: '1px solid ' + (accepted ? 'transparent' : 'rgba(255,255,255,0.18)'),
+          }}
         >
-          {accepted && (
-            <motion.svg
-              initial={{ scale: 0, rotate: -45 }}
-              animate={{ scale: 1, rotate: 0 }}
-              viewBox="0 0 16 16"
-              className="size-3 text-white"
-            >
-              <path d="M3 8l3 3 7-7" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-            </motion.svg>
-          )}
+          {accepted && <Check size={11} className="text-white" strokeWidth={3} />}
         </span>
         <span className="text-[12.5px] text-white/80">
           Ich akzeptiere die Nutzungsbedingungen
           {config.pages.license?.mustScroll && !scrolledToBottom && (
-            <span className="ml-2 text-[10.5px] text-white/40">(bitte erst durchscrollen)</span>
+            <span className="ml-2 text-[10.5px] text-white/35">(bitte erst durchscrollen)</span>
           )}
         </span>
       </motion.label>
@@ -112,19 +120,27 @@ export function LicensePage({ config, onBack, onNext }: Props) {
   );
 }
 
+/**
+ * Page header — eyebrow ID + title + subtitle. No icon decoration; the
+ * eyebrow line provides the visual anchor without competing for
+ * attention.
+ */
 export function Header({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <motion.div
-      initial={{ opacity: 0, x: -8 }}
-      animate={{ opacity: 1, x: 0 }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.3 }}
       className="shrink-0"
     >
-      <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider text-white/40">
-        <FileText size={11} />
-        Schritt
+      <div className="text-[10.5px] uppercase tracking-[0.14em] text-white/35">
+        {title}
       </div>
-      <h2 className="mt-1 text-xl font-semibold tracking-tight">{title}</h2>
-      {subtitle && <p className="mt-1 text-[12.5px] text-white/50">{subtitle}</p>}
+      {subtitle && (
+        <p className="mt-1.5 text-[13px] text-white/65 leading-snug max-w-[460px]">
+          {subtitle}
+        </p>
+      )}
     </motion.div>
   );
 }
@@ -135,14 +151,14 @@ export function Footer({
   return (
     <div className="flex justify-between items-center pt-1">
       {onBack ? (
-        <Button variant="ghost" onClick={onBack}>
-          <ArrowLeft size={14} />
+        <Button variant="ghost" size="sm" onClick={onBack}>
+          <ArrowLeft size={12} />
           Zurück
         </Button>
       ) : <span />}
-      <Button magnetic onClick={onNext} disabled={!canProceed}>
+      <Button onClick={onNext} disabled={!canProceed}>
         {nextLabel}
-        <ArrowRight size={14} />
+        <ArrowRight size={13} />
       </Button>
     </div>
   );

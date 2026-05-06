@@ -9,12 +9,17 @@ Instead of writing `.nsi` scripts, you write a single TypeScript config. painda 
 ## Features
 
 - 🎨 **Fully themeable** — brand color, logo, dark/light/auto mode
-- 📄 **5 configurable pages** — Welcome · License · Privacy · Options · Progress · Finish
+- 📄 **Configurable pages** — Welcome · License · Privacy · Options · Progress · Finish
 - 🔧 **Maintenance mode** — Reinstall / Repair / Uninstall if already installed
 - 🔄 **Update mode** — Block-assembly animation when launched via electron-updater
 - 🗂️ **Windows-native** — Registry entries, desktop/start-menu shortcuts, uninstall script
-- 🔏 **Code signing** — Pass your `.pfx` certificate, painda handles the rest
-- 🚫 **No admin required** — Installs to `%LOCALAPPDATA%` by default (HKCU registry)
+- 🛡 **Hardened** — PS-injection-safe, locked-file retry, atomic rollback, MSI-compliant exit codes
+- 🤫 **Silent install** — NSIS-compatible `/S` flag, JSON-Lines progress on stdout
+- 🏢 **Per-user or per-machine** — UAC-aware, HKCU or HKLM, Program Files install
+- 🪝 **Pre/post-install hooks** — Run custom PowerShell at extract bookends
+- ⚙️ **Running-app gate** — Detects + closes a running instance before update/install
+- ❌ **Cancel anytime** — Mid-install abort triggers full LIFO rollback
+- 🚫 **No admin required (default)** — `%LOCALAPPDATA%` install, HKCU registry
 - ⚡ **Zero consumer build step** — TypeScript config transpiled on the fly via `jiti`
 
 ---
@@ -303,6 +308,85 @@ autoUpdater.on('update-downloaded', (info) => {
 ```
 
 In update mode, painda shows a **block-assembly animation** (no wizard pages) and silently installs the update.
+
+If the app is currently running, painda automatically attempts a graceful close (5 s timeout, then force-kill) before extracting — no user interaction required.
+
+---
+
+## Silent / Unattended Install
+
+painda accepts the same flags NSIS does, so existing deployment tooling (SCCM, Intune, Chocolatey, winget) works unchanged:
+
+```cmd
+MyApp-Setup.exe /S
+MyApp-Setup.exe /S /D=C:\Apps\MyApp
+MyApp-Setup.exe --silent --install-path=C:\Apps\MyApp
+```
+
+In silent mode:
+- No window is shown.
+- License / Privacy pages are skipped (you implicitly accept by passing `/S`).
+- Progress is emitted as **JSON-Lines on stdout**, one event per line: `{"phase":"extract","percent":42,"message":"…"}`.
+- Running instances of the target app are gracefully closed (5 s grace, then force).
+- Exit code follows MSI conventions:
+
+| Code  | Meaning                              |
+| ----- | ------------------------------------ |
+| 0     | Success                              |
+| 1602  | User cancelled                       |
+| 1603  | Fatal install error                  |
+| 1618  | Another install in progress          |
+
+```bash
+MyApp-Setup.exe /S
+echo $?     # 0 on success
+```
+
+---
+
+## Per-User vs Per-Machine
+
+```ts
+pages: {
+  options: {
+    installMode: 'per-user',     // default — no admin, %LOCALAPPDATA%, HKCU
+    // installMode: 'per-machine', // requires admin, %PROGRAMFILES%, HKLM
+    defaultPath: '${LOCALAPPDATA}\\My App',
+    // defaultPath: '${PROGRAMFILES}\\My App',
+  },
+}
+```
+
+`per-machine` builds a UAC-aware installer EXE (`requestedExecutionLevel=requireAdministrator`) — Windows pops the elevation prompt automatically when the user double-clicks it. The Add/Remove Programs entry is then visible to every user on the machine.
+
+`per-user` is the default and never requires admin.
+
+---
+
+## Pre/Post-Install Hooks
+
+Run custom PowerShell at the install bookends — useful for VC++ redist, file associations, or first-run setup:
+
+```ts
+hooks: {
+  preInstall:  './hooks/preInstall.ps1',   // before file extraction
+  postInstall: './hooks/postInstall.ps1',  // after install verification
+}
+```
+
+Inside the script you get these env vars:
+
+| Var                     | Value                       |
+| ----------------------- | --------------------------- |
+| `$env:PAINDA_INSTALL_PATH` | Resolved install directory  |
+| `$env:PAINDA_APP_ID`    | `app.id` from your config   |
+| `$env:PAINDA_APP_VERSION` | `app.version`              |
+| `$env:PAINDA_APP_NAME`  | `app.name`                  |
+| `$env:PAINDA_PHASE`     | `preInstall` or `postInstall` |
+
+`preInstall` failures abort the install and trigger rollback. `postInstall` failures are surfaced as a non-blocking warning on the Finish page — the install is still considered successful.
+
+Working directory is the install path. The script runs with `-NoProfile -NonInteractive -ExecutionPolicy Bypass` and a 60 s timeout.
 
 ---
 
