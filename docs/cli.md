@@ -85,3 +85,15 @@ The produced installer uses MSI-style codes; see
 | `PAINDA_DEV=1` | Runtime dev mode (Vite dev server, example config). |
 | `PAINDA_CERT_PASSWORD` (or the name in `signing.certificatePasswordEnv`) | Code signing password. |
 | `CSC_LINK`, `CSC_KEY_PASSWORD` | Set by the CLI for electron-builder. |
+| `PAINDA_SKIP_EXE_EDIT=1` | Skip the electron-builder step that sets the exe icon and version strings. |
+
+### `PAINDA_SKIP_EXE_EDIT`
+
+Use this variable when the build stops with `Cannot create symbolic link`.
+The step that edits the exe downloads the `winCodeSign` bundle first.
+That bundle holds macOS symlinks. Windows cannot create them without
+the symlink permission, so the step fails.
+
+With the variable set, the build skips the step and writes the
+installer without the custom exe icon and version strings. A
+signed build must not use it.

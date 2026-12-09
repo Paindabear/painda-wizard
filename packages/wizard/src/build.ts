@@ -163,6 +163,12 @@ export async function build(options: BuildOptions): Promise<BuildResult> {
       target: [{ target: 'portable', arch: [config.output.arch] }],
       ...(config.branding.icon && { icon: resolveRel(rootDir, config.branding.icon) }),
       artifactName: filename,
+      // rcedit sets the exe icon and version strings, but it downloads the
+      // winCodeSign bundle first. That bundle contains macOS symlinks, and
+      // 7-Zip cannot create them on Windows without symlink permission, so
+      // packaging stops with "Cannot create symbolic link". Opt out when
+      // that happens; the installer still builds, without custom exe metadata.
+      ...(process.env.PAINDA_SKIP_EXE_EDIT === '1' && { signAndEditExecutable: false }),
       // Per-machine installs need admin to write HKLM and Program Files.
       // The OS reads this from the EXE manifest and pops UAC on launch.
       // Per-user installs run as the invoking user — no UAC prompt.
