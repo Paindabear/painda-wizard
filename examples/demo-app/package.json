@@ -1,0 +1,40 @@
+{
+  "name": "@painda-wizard/example-demo-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal real Electron app used to test painda-wizard end to end",
+  "author": "Painda Tools",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --dir",
+    "installer": "painda build",
+    "release": "npm run dist && npm run installer"
+  },
+  "devDependencies": {
+    "@painda/wizard": "*",
+    "electron": "33.4.11",
+    "electron-builder": "^26.8.1"
+  },
+  "build": {
+    "appId": "com.painda.demo",
+    "productName": "Painda Demo",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    }
+  }
+}
