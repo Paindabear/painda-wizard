@@ -21,6 +21,18 @@ control visually.
 - **Reusable.** Drop the same package into every desktop project.
 - **Modern UX.** Smooth transitions, scroll-to-accept EULA, native dialogs.
 
+## Documentation
+
+- [Getting started](docs/getting-started.md)
+- [Configuration reference](docs/configuration.md)
+- [CLI reference](docs/cli.md)
+- [Installer behavior](docs/installer-behavior.md) — silent install,
+  exit codes, registry, uninstall, hooks
+- [Native helper status](docs/native-helper.md)
+
+Run the real demo app in [`examples/demo-app`](examples/demo-app) to see
+an installer from build to installed app.
+
 ## Quick start (3 minutes)
 
 ```bash
@@ -61,14 +73,24 @@ config + branding + payload and produces the final EXE.
 ## Status
 
 - [x] Monorepo scaffold
-- [x] Config schema + `defineConfig()` helper
-- [x] Wizard UI with all 5 pages
-- [x] CLI shell
-- [ ] Payload extraction + install logic
-- [ ] Shortcut + Add-or-Remove-Programs registration
-- [ ] Code-signing pipeline
-- [ ] Uninstaller generation
+- [x] Config schema + `defineConfig()` helper (`painda.config.ts`)
+- [x] Wizard UI: Welcome, License, Privacy, Options, Progress, Finish
+- [x] CLI: `init`, `build`, `check`
+- [x] Payload extraction with progress, retries and rollback
+- [x] Desktop / Start-menu shortcuts
+- [x] Add-or-Remove-Programs registration (HKCU or HKLM)
+- [x] Code-signing pipeline (PFX + timestamp servers)
+- [x] Uninstaller generation with hash check, logged installs
+- [x] Silent mode (`/S`, `/D=`), MSI-style exit codes
+- [x] Maintenance mode (reinstall / repair / uninstall)
+- [x] Update mode for `electron-updater`
+- [x] Pre / post-install PowerShell hooks
+- [x] Per-user and per-machine installs
+- [x] CI (typecheck, tests, Go tests, Windows build, CLI smoke)
+- [x] Docs in [`docs/`](docs/README.md) and a real demo app in
+      [`examples/demo-app`](examples/demo-app)
 - [ ] macOS / Linux targets
+- [ ] `painda-helper` executable (Go copy library exists under `native/`)
 
 ## License
 

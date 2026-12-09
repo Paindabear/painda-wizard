@@ -68,9 +68,10 @@ export default defineConfig({
     theme: 'dark',
   },
   pages: {
-    license:  { file: './build/license_de.txt', mustScroll: true },
-    privacy:  { file: './build/license_de.txt' },
-    options:  { allowChangeInstallPath: true },
+    welcome:  { enabled: true, title: 'Willkommen', subtitle: 'Version 0.3.0' },
+    license:  { enabled: true, file: './build/license_de.txt', mustScroll: true },
+    privacy:  { enabled: true, file: './build/license_de.txt' },
+    options:  { enabled: true, allowChangeInstallPath: true },
     finish:   { runApp: true },
   },
   payload: {

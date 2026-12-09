@@ -1,0 +1,9 @@
+Painda Demo — Privacy Policy
+
+The demo app does not collect, store or send any personal data.
+
+It has no network code, no analytics and no crash reporting. The only
+files it writes are the ones created by the installer: the app in your
+install folder, shortcuts, an uninstall entry and a log file.
+
+This text exists to test the privacy page of painda-wizard.
