@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # TypeScript typecheck + runtime unit tests. Fast, no Electron needed.
+  check:
+    name: Typecheck + tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  # Go copy helper: unit tests, vet and gofmt must be clean.
+  native:
+    name: Go tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native/go.mod
+
+      - run: go build ./...
+      - run: go vet ./...
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "These files are not gofmt'd:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - run: go test ./...
+
+  # Full build on Windows: runtime bundle, bundled-runtime copy, CLI.
+  build-windows:
+    name: Windows build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native/go.mod
+
+      - run: npm ci
+      - run: go build ./...
+        working-directory: native
+
+      - run: npm run build:all
+
+      - name: Assert build artifacts
+        shell: bash
+        run: |
+          test -f packages/runtime/dist/renderer/index.html
+          test -f packages/runtime/dist/electron/main.js
+          test -f packages/wizard/dist/cli.js
+          test -f packages/wizard/bundled-runtime/dist/electron/main.js
+          test -f packages/wizard/bundled-runtime/package.json
+
+  # CLI smoke test: validate the example config without a real payload.
+  smoke:
+    name: CLI smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build:all
+      - name: painda check
+        run: node packages/wizard/dist/cli.js check -c examples/hello
